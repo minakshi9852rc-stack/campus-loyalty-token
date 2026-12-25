@@ -1,0 +1,2867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Campus Loyalty Token (CLT)</title>
+
+  <!-- Inline SVG favicon (avoids 404 in browser console) -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%233D1E3E'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23FF6B6B' stroke-width='5'/%3E%3Cpath d='M32 20v24M24 27h16M24 37h16' stroke='%23FFFFFF' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E"
+  />
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            coral: {
+              DEFAULT: '#FF6B6B',
+              hover: '#EE5656',
+              light: '#FFF1F1',
+              border: '#FFD4D4',
+            },
+            plum: {
+              DEFAULT: '#3D1E3E',
+              dark: '#2A132B',
+              mid: '#5B315D',
+              light: '#F4EEF5',
+            },
+            surface: '#F8F7FA',
+            ink: {
+              muted: '#6E6270',
+              subtle: '#948996',
+            },
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+          },
+          boxShadow: {
+            card: '0 4px 20px -4px rgba(61, 30, 62, 0.07), 0 1px 3px rgba(61, 30, 62, 0.04)',
+            cardHover: '0 14px 30px -8px rgba(61, 30, 62, 0.14), 0 4px 10px -2px rgba(255, 107, 107, 0.08)',
+            coralBtn: '0 6px 16px -4px rgba(255, 107, 107, 0.45)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- ethers.js v6.13.5 via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.5/dist/ethers.umd.min.js"></script>
+
+  <style>
+    html {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background-color: #F8F7FA;
+      color: #3D1E3E;
+    }
+
+    /* Smooth tab panel entrance */
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+      animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Toast entrance */
+    @keyframes toastIn {
+      from {
+        opacity: 0;
+        transform: translateX(24px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+      }
+    }
+
+    .toast-enter {
+      animation: toastIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Button spinner */
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .spinner {
+      width: 1rem;
+      height: 1rem;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 9999px;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    /* Subtle dot-grid background for the hero strip */
+    .hero-pattern {
+      background-image:
+        radial-gradient(rgba(255, 107, 107, 0.22) 1px, transparent 1px),
+        linear-gradient(135deg, #3D1E3E 0%, #4E2750 58%, #341735 100%);
+      background-size: 22px 22px, 100% 100%;
+    }
+
+    /* Hide scrollbar cleanly on horizontal mobile tab bar */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Disabled button polish */
+    button:disabled {
+      cursor: not-allowed !important;
+      opacity: 0.62;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-coral-light selection:text-plum">
+
+  <!-- Toast Notification Container -->
+  <div
+    id="toastContainer"
+    class="fixed top-4 right-4 z-50 flex flex-col gap-2.5 w-[calc(100vw-2rem)] max-w-sm pointer-events-none"
+    aria-live="polite"
+    aria-atomic="true"
+  ></div>
+
+  <!-- Reusable Styled Confirmation Modal (replaces confirm()) -->
+  <div
+    id="confirmModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-plum-dark/50 backdrop-blur-sm"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="confirmModalTitle"
+  >
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-plum/10 p-6">
+      <div class="flex items-start gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-coral-light text-coral flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+          </svg>
+        </div>
+        <div class="flex-1">
+          <h3 id="confirmModalTitle" class="text-base font-bold text-plum">Confirm Action</h3>
+          <p id="confirmModalMessage" class="mt-1.5 text-sm text-ink-muted leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="mt-6 flex items-center justify-end gap-2.5">
+        <button
+          type="button"
+          id="confirmModalCancel"
+          class="px-4 py-2 rounded-xl text-sm font-semibold text-plum bg-surface hover:bg-plum-light transition"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          id="confirmModalOk"
+          class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-coral hover:bg-coral-hover transition shadow-sm"
+        >
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sticky Header & Navigation -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-plum/10">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+      <!-- Top Bar: Brand + Wallet Controls -->
+      <div class="flex items-center justify-between gap-3 py-3.5">
+        <!-- Brand -->
+        <button
+          type="button"
+          data-tab-target="catalog"
+          class="flex items-center gap-3 text-left group focus:outline-none"
+        >
+          <div class="w-10 h-10 rounded-xl bg-plum flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+            <svg class="w-6 h-6" viewBox="0 0 32 32" fill="none">
+              <circle cx="16" cy="16" r="11" stroke="#FF6B6B" stroke-width="2.6" />
+              <path d="M16 9.5v13M11.8 13h8.4M11.8 19h8.4" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-plum leading-tight">
+                Campus Loyalty Token <span class="text-coral">(CLT)</span>
+              </h1>
+            </div>
+            <p class="hidden sm:block text-xs text-ink-muted font-medium">
+              ERC-20 Campus Rewards &amp; Delegated Budget Portal
+            </p>
+          </div>
+        </button>
+
+        <!-- Wallet Connection Area -->
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Disconnected State -->
+          <button
+            id="connectWalletBtn"
+            type="button"
+            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-coral hover:bg-coral-hover text-white text-sm font-semibold shadow-coralBtn transition active:scale-[0.98]"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 12m18 0v6a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 18v-6m18 0V9M3 12V9m18 0a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 9m18 0V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v3" />
+            </svg>
+            <span class="hidden sm:inline">Connect MetaMask</span>
+            <span class="sm:hidden">Connect</span>
+          </button>
+
+          <!-- Connected State -->
+          <div id="connectedControls" class="hidden items-center gap-2">
+            <!-- Network Pill -->
+            <div
+              id="networkBadge"
+              class="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition"
+              title="Connected Network"
+            >
+              <span id="networkDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span id="networkLabel">Hardhat (31337)</span>
+            </div>
+
+            <!-- Address Chip -->
+            <button
+              id="copyAddressBtn"
+              type="button"
+              class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-plum-light hover:bg-plum/15 text-plum text-xs sm:text-sm font-semibold border border-plum/10 transition"
+              title="Click to copy wallet address"
+            >
+              <span class="w-2 h-2 rounded-full bg-coral shrink-0"></span>
+              <span id="walletAddressLabel" class="font-mono">0x0000...0000</span>
+              <svg class="w-3.5 h-3.5 text-ink-muted hidden sm:block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 7.5V6a2.25 2.25 0 012.25-2.25h7.5A2.25 2.25 0 0120.25 6v7.5a2.25 2.25 0 01-2.25 2.25h-1.5M15.75 10.5H6a2.25 2.25 0 00-2.25 2.25v7.5A2.25 2.25 0 006 22.5h7.5a2.25 2.25 0 002.25-2.25v-7.5a2.25 2.25 0 00-2.25-2.25z" />
+              </svg>
+            </button>
+
+            <!-- Disconnect / Reset -->
+            <button
+              id="disconnectWalletBtn"
+              type="button"
+              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-plum/15 bg-white hover:bg-coral-light hover:text-coral hover:border-coral-border text-plum text-xs sm:text-sm font-semibold transition"
+              title="Disconnect and reset session view"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+              </svg>
+              <span class="hidden sm:inline">Disconnect</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile Network Row (visible when connected on narrow viewports) -->
+      <div id="mobileNetworkRow" class="hidden md:hidden pb-2.5">
+        <div
+          id="mobileNetworkBadge"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border"
+        >
+          <span id="mobileNetworkDot" class="w-1.5 h-1.5 rounded-full"></span>
+          <span id="mobileNetworkLabel">Not connected</span>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs (4 required sections) -->
+      <nav aria-label="Primary sections" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-3 pt-0.5">
+        <button
+          type="button"
+          data-tab-target="catalog"
+          class="nav-tab shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 109.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1114.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
+          </svg>
+          Reward Catalog
+        </button>
+
+        <button
+          type="button"
+          data-tab-target="dashboard"
+          class="nav-tab shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+          </svg>
+          Wallet Dashboard
+        </button>
+
+        <button
+          type="button"
+          data-tab-target="redemption"
+          class="nav-tab shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>Redemption Preview</span>
+          <span
+            id="selectedOfferBadge"
+            class="hidden ml-0.5 w-2 h-2 rounded-full bg-coral"
+            title="Offer selected"
+          ></span>
+        </button>
+
+        <button
+          type="button"
+          data-tab-target="delegated"
+          class="nav-tab shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
+          </svg>
+          Delegated Budget
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Wrong Network Warning Banner -->
+  <div id="wrongNetworkBanner" class="hidden bg-amber-50 border-b border-amber-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-2.5 text-amber-900">
+        <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5 sm:mt-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+        </svg>
+        <p class="text-sm font-medium">
+          Unsupported network detected (<span id="wrongNetworkInfo" class="font-bold">Unknown</span>). Please switch MetaMask to
+          <strong>Hardhat Local (31337)</strong> or <strong>Sepolia Testnet (11155111)</strong>.
+        </p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          id="switchHardhatBtn"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition"
+        >
+          Switch to Hardhat
+        </button>
+        <button
+          type="button"
+          id="switchSepoliaBtn"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition"
+        >
+          Switch to Sepolia
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contract Configuration Notice Banner -->
+  <div id="configNoticeBanner" class="hidden bg-coral-light border-b border-coral-border">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center gap-2.5 text-sm text-plum">
+      <svg class="w-4 h-4 text-coral shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+      </svg>
+      <p id="configNoticeText" class="text-xs sm:text-sm font-medium"></p>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- Compact Hero Summary Strip -->
+    <section class="hero-pattern rounded-3xl p-6 sm:p-7 text-white shadow-card relative overflow-hidden">
+      <div class="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-coral/15 blur-2xl pointer-events-none"></div>
+      <div class="relative flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+        <div class="space-y-2 max-w-xl">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-white/90">
+            <span class="w-2 h-2 rounded-full bg-coral"></span>
+            ERC-20 Blockchain Campus Project
+          </div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            Earn, Spend &amp; Delegate <span class="text-coral">Campus Loyalty Tokens</span>
+          </h2>
+          <p class="text-sm text-white/80 leading-relaxed">
+            Redeem campus perks, inspect live on-chain balances, transfer CLT, or manage ERC-20 delegated spending allowances straight from MetaMask.
+          </p>
+        </div>
+
+        <!-- Live Wallet Quick Pill -->
+        <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl p-4 sm:min-w-[230px] shrink-0">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-[11px] uppercase tracking-wider font-semibold text-white/70">Your CLT Balance</span>
+            <button
+              id="heroRefreshBtn"
+              type="button"
+              class="text-white/70 hover:text-white transition p-1 rounded-lg hover:bg-white/10"
+              title="Refresh on-chain data"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+              </svg>
+            </button>
+          </div>
+          <p id="heroBalanceValue" class="mt-1.5 text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+            — <span class="text-sm font-semibold text-coral">CLT</span>
+          </p>
+          <p id="heroStatusText" class="mt-1 text-xs text-white/70">
+            Connect MetaMask to view balance
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Transaction Status Banner (shown during/after tx actions) -->
+    <section
+      id="liveTxBanner"
+      class="hidden rounded-2xl border p-4 sm:p-5 bg-white shadow-card transition-all"
+      aria-live="polite"
+    >
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <div id="liveTxIcon" class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"></div>
+          <div class="space-y-0.5 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="liveTxBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold"></span>
+              <span id="liveTxAction" class="text-sm font-bold text-plum"></span>
+            </div>
+            <p id="liveTxMessage" class="text-sm text-ink-muted break-words"></p>
+            <div id="liveTxHashRow" class="hidden flex flex-wrap items-center gap-2 pt-1 text-xs">
+              <span class="text-ink-subtle font-medium">Tx Hash:</span>
+              <code id="liveTxHash" class="px-2 py-0.5 rounded-md bg-surface text-plum font-mono break-all"></code>
+              <button
+                type="button"
+                id="liveTxCopyBtn"
+                class="text-plum hover:text-coral font-semibold transition"
+              >
+                Copy
+              </button>
+              <a
+                id="liveTxExplorerLink"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="hidden inline-flex items-center gap-1 text-coral hover:text-coral-hover font-semibold underline underline-offset-2"
+              >
+                View on Sepolia Etherscan
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                </svg>
+              </a>
+            </div>
+          </div>
+        </div>
+        <button
+          id="dismissTxBannerBtn"
+          type="button"
+          class="self-end sm:self-center text-ink-subtle hover:text-plum p-1.5 rounded-lg hover:bg-surface transition"
+          title="Dismiss status"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- SECTION 1: REWARD CATALOG                                          -->
+    <!-- ================================================================== -->
+    <section id="tab-catalog" class="tab-panel active space-y-5">
+      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+        <div>
+          <h3 class="text-xl font-extrabold text-plum tracking-tight">Reward Catalog</h3>
+          <p class="text-sm text-ink-muted">
+            Choose a campus perk below to preview and confirm your CLT redemption.
+          </p>
+        </div>
+        <div class="inline-flex items-center gap-2 text-xs font-semibold text-plum bg-white border border-plum/10 rounded-xl px-3 py-2 shadow-sm">
+          <span class="w-2 h-2 rounded-full bg-coral"></span>
+          <span>Service Wallet:</span>
+          <code id="catalogServiceWallet" class="font-mono text-ink-muted"></code>
+        </div>
+      </div>
+
+      <!-- Cards injected dynamically from REWARDS config -->
+      <div id="rewardsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6"></div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- SECTION 2: WALLET DASHBOARD                                        -->
+    <!-- ================================================================== -->
+    <section id="tab-dashboard" class="tab-panel space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div>
+          <h3 class="text-xl font-extrabold text-plum tracking-tight">Wallet Dashboard</h3>
+          <p class="text-sm text-ink-muted">
+            Live ERC-20 token metadata, balance lookup, and direct CLT transfers.
+          </p>
+        </div>
+        <button
+          id="dashboardRefreshBtn"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white border border-plum/15 hover:border-coral hover:text-coral text-plum text-sm font-semibold shadow-sm transition"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+          </svg>
+          Refresh On-Chain Data
+        </button>
+      </div>
+
+      <!-- Metadata Stat Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl p-5 shadow-card border border-plum/10">
+          <p class="text-xs font-semibold uppercase tracking-wider text-ink-subtle">Token Name</p>
+          <p id="metaName" class="mt-2 text-lg font-extrabold text-plum break-words">—</p>
+          <p class="mt-1 text-xs text-ink-muted">From <code class="font-mono">name()</code></p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-card border border-plum/10">
+          <p class="text-xs font-semibold uppercase tracking-wider text-ink-subtle">Symbol</p>
+          <p id="metaSymbol" class="mt-2 text-lg font-extrabold text-coral">—</p>
+          <p class="mt-1 text-xs text-ink-muted">From <code class="font-mono">symbol()</code></p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-card border border-plum/10">
+          <p class="text-xs font-semibold uppercase tracking-wider text-ink-subtle">Total Supply</p>
+          <p id="metaTotalSupply" class="mt-2 text-lg font-extrabold text-plum">—</p>
+          <p class="mt-1 text-xs text-ink-muted">Expected: 1,000,000 CLT</p>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-card border border-coral-border bg-gradient-to-br from-white to-coral-light/60">
+          <p class="text-xs font-semibold uppercase tracking-wider text-coral">My Wallet Balance</p>
+          <p id="metaMyBalance" class="mt-2 text-lg font-extrabold text-plum">—</p>
+          <p id="metaMyDecimals" class="mt-1 text-xs text-ink-muted">Decimals: —</p>
+        </div>
+      </div>
+
+      <!-- Contract Address Info Bar -->
+      <div class="bg-white rounded-2xl px-5 py-3.5 shadow-card border border-plum/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs sm:text-sm">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span class="font-semibold text-plum">Contract Address:</span>
+          <code id="dashboardContractAddress" class="font-mono text-ink-muted break-all"></code>
+        </div>
+        <button
+          id="copyContractBtn"
+          type="button"
+          class="self-start sm:self-center text-coral hover:text-coral-hover font-semibold transition shrink-0"
+        >
+          Copy Address
+        </button>
+      </div>
+
+      <!-- Lookup & Normal Transfer Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Balance Lookup Tool -->
+        <div class="bg-white rounded-2xl p-6 shadow-card border border-plum/10 flex flex-col">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-plum-light text-plum flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+              </svg>
+            </div>
+            <div>
+              <h4 class="text-base font-bold text-plum">Balance Lookup</h4>
+              <p class="text-xs text-ink-muted">Query the CLT balance of any wallet address</p>
+            </div>
+          </div>
+
+          <form id="balanceLookupForm" class="space-y-4 flex-1 flex flex-col" novalidate>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="lookupAddressInput" class="text-xs font-semibold text-plum">Wallet Address</label>
+                <div class="flex items-center gap-2 text-[11px]">
+                  <button type="button" id="fillLookupMyAddr" class="font-semibold text-coral hover:underline">My Wallet</button>
+                  <span class="text-plum/25">|</span>
+                  <button type="button" id="fillLookupServiceAddr" class="font-semibold text-plum hover:text-coral hover:underline">Service Wallet</button>
+                </div>
+              </div>
+              <input
+                id="lookupAddressInput"
+                type="text"
+                placeholder="0x..."
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <button
+              id="lookupBalanceBtn"
+              type="submit"
+              class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-plum hover:bg-plum-dark text-white text-sm font-semibold transition"
+            >
+              Check Balance
+            </button>
+
+            <div
+              id="lookupResultBox"
+              class="hidden mt-auto rounded-xl bg-plum-light/70 border border-plum/10 p-4"
+            >
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Balance Result</p>
+              <p id="lookupResultValue" class="mt-1 text-2xl font-extrabold text-plum"></p>
+              <p id="lookupResultAddress" class="mt-1 text-xs font-mono text-ink-muted break-all"></p>
+            </div>
+          </form>
+        </div>
+
+        <!-- Normal Transfer Form -->
+        <div class="bg-white rounded-2xl p-6 shadow-card border border-plum/10 flex flex-col">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-coral-light text-coral flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+              </svg>
+            </div>
+            <div>
+              <h4 class="text-base font-bold text-plum">Send CLT Transfer</h4>
+              <p class="text-xs text-ink-muted">Call ERC-20 <code class="font-mono">transfer(to, amount)</code> directly</p>
+            </div>
+          </div>
+
+          <form id="transferForm" class="space-y-4 flex-1 flex flex-col" novalidate>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="transferToInput" class="text-xs font-semibold text-plum">Recipient Address</label>
+                <button type="button" id="fillTransferServiceAddr" class="text-[11px] font-semibold text-coral hover:underline">
+                  Use Service Wallet
+                </button>
+              </div>
+              <input
+                id="transferToInput"
+                type="text"
+                placeholder="0x..."
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="transferAmountInput" class="text-xs font-semibold text-plum">Amount (CLT)</label>
+                <button type="button" id="fillTransferMaxBtn" class="text-[11px] font-semibold text-plum hover:text-coral hover:underline">
+                  Max Available
+                </button>
+              </div>
+              <div class="relative">
+                <input
+                  id="transferAmountInput"
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="0.00"
+                  class="w-full px-3.5 pr-16 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-semibold text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+                />
+                <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-coral pointer-events-none">
+                  CLT
+                </span>
+              </div>
+            </div>
+
+            <button
+              id="transferSubmitBtn"
+              type="submit"
+              data-tx-btn
+              class="mt-auto w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-coral hover:bg-coral-hover text-white text-sm font-semibold shadow-coralBtn transition"
+            >
+              Send CLT
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- SECTION 3: REDEMPTION PREVIEW                                      -->
+    <!-- ================================================================== -->
+    <section id="tab-redemption" class="tab-panel space-y-5">
+      <div>
+        <h3 class="text-xl font-extrabold text-plum tracking-tight">Redemption Preview</h3>
+        <p class="text-sm text-ink-muted">
+          Review the selected reward and destination Service Test Wallet before submitting the on-chain transfer.
+        </p>
+      </div>
+
+      <!-- Empty State -->
+      <div
+        id="redemptionEmptyState"
+        class="bg-white rounded-3xl p-8 sm:p-12 text-center shadow-card border border-dashed border-plum/20"
+      >
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-plum-light text-plum flex items-center justify-center mb-4">
+          <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 11.25v8.25a1.5 1.5 0 01-1.5 1.5H5.25a1.5 1.5 0 01-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 109.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1114.625 7.5H12m0 0V21" />
+          </svg>
+        </div>
+        <h4 class="text-lg font-bold text-plum">No Reward Selected Yet</h4>
+        <p class="mt-1.5 text-sm text-ink-muted max-w-md mx-auto">
+          Head over to the Reward Catalog and click <strong>Select Offer</strong> on any campus perk to preview your redemption here.
+        </p>
+        <button
+          type="button"
+          data-tab-target="catalog"
+          class="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-coral hover:bg-coral-hover text-white text-sm font-semibold shadow-coralBtn transition"
+        >
+          Browse Reward Catalog
+        </button>
+      </div>
+
+      <!-- Active Redemption Card -->
+      <div
+        id="redemptionPreviewCard"
+        class="hidden bg-white rounded-3xl p-6 sm:p-8 shadow-card border border-plum/10"
+      >
+        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6 lg:gap-8">
+          <!-- Left: Reward Summary -->
+          <div class="lg:col-span-3 space-y-5">
+            <div class="flex items-start gap-4">
+              <div
+                id="previewIconWrap"
+                class="w-16 h-16 rounded-2xl bg-coral-light text-coral flex items-center justify-center shrink-0"
+              ></div>
+              <div class="min-w-0">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-plum-light text-plum">
+                  Selected Offer
+                </span>
+                <h4 id="previewRewardTitle" class="mt-1.5 text-2xl font-extrabold text-plum leading-tight"></h4>
+                <p id="previewRewardDesc" class="mt-1 text-sm text-ink-muted"></p>
+              </div>
+            </div>
+
+            <!-- Destination Wallet Box -->
+            <div class="rounded-2xl bg-surface border border-plum/10 p-4 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wider text-ink-subtle">
+                  Designated Service Test Wallet
+                </span>
+                <button
+                  type="button"
+                  id="copyServiceWalletBtn"
+                  class="text-xs font-semibold text-coral hover:text-coral-hover transition"
+                >
+                  Copy Address
+                </button>
+              </div>
+              <p id="previewServiceWallet" class="font-mono text-xs sm:text-sm font-semibold text-plum break-all"></p>
+              <p class="text-xs text-ink-muted">
+                Confirming invokes ERC-20 <code class="font-mono">transfer(SERVICE_WALLET_ADDRESS, amount)</code>.
+              </p>
+            </div>
+
+            <!-- Inline Notice if Not Connected / Insufficient Balance -->
+            <div
+              id="redemptionInlineWarning"
+              class="hidden rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm font-medium text-amber-900"
+            ></div>
+          </div>
+
+          <!-- Right: Cost Breakdown & Actions -->
+          <div class="lg:col-span-2 bg-plum-light/50 border border-plum/10 rounded-2xl p-5 flex flex-col justify-between gap-5">
+            <div class="space-y-3">
+              <h5 class="text-xs font-bold uppercase tracking-wider text-ink-subtle">Transaction Summary</h5>
+
+              <div class="flex items-center justify-between text-sm">
+                <span class="text-ink-muted">Reward Cost</span>
+                <span id="previewCost" class="font-extrabold text-coral text-base"></span>
+              </div>
+
+              <div class="flex items-center justify-between text-sm">
+                <span class="text-ink-muted">Current Balance</span>
+                <span id="previewCurrentBalance" class="font-semibold text-plum">—</span>
+              </div>
+
+              <div class="border-t border-plum/10 pt-3 flex items-center justify-between text-sm">
+                <span class="font-semibold text-plum">Balance After</span>
+                <span id="previewAfterBalance" class="font-extrabold text-plum">—</span>
+              </div>
+            </div>
+
+            <div class="space-y-2.5">
+              <button
+                id="confirmRedemptionBtn"
+                type="button"
+                data-tx-btn
+                class="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-coral hover:bg-coral-hover text-white text-sm font-bold shadow-coralBtn transition"
+              >
+                Confirm Redemption
+              </button>
+              <button
+                id="cancelRedemptionBtn"
+                type="button"
+                class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-surface border border-plum/15 text-plum text-sm font-semibold transition"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- SECTION 4: DELEGATED BUDGET (ERC-20 ALLOWANCE)                     -->
+    <!-- ================================================================== -->
+    <section id="tab-delegated" class="tab-panel space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+        <div>
+          <h3 class="text-xl font-extrabold text-plum tracking-tight">Delegated Budget <span class="text-coral">(ERC-20 Allowance)</span></h3>
+          <p class="text-sm text-ink-muted">
+            Authorize a club officer, roommate, or service account to spend CLT up to a set limit via <code class="font-mono">approve</code> and <code class="font-mono">transferFrom</code>.
+          </p>
+        </div>
+      </div>
+
+      <!-- How it works pill strip -->
+      <div class="bg-white rounded-2xl p-4 shadow-card border border-plum/10 flex flex-wrap items-center gap-3 text-xs font-medium text-ink-muted">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-plum-light text-plum font-semibold">
+          1. Approve Spender
+        </span>
+        <span class="text-plum/30">→</span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-plum-light text-plum font-semibold">
+          2. Check Remaining Allowance
+        </span>
+        <span class="text-plum/30">→</span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-coral-light text-coral font-semibold">
+          3. Spender Calls transferFrom
+        </span>
+        <span class="text-plum/30">→</span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface text-plum font-semibold">
+          4. Revoke Anytime (Set to 0)
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Card 1: Approve Spender -->
+        <div class="bg-white rounded-2xl p-6 shadow-card border border-plum/10">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-coral-light text-coral flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+              </svg>
+            </div>
+            <div>
+              <h4 class="text-base font-bold text-plum">Approve Spender</h4>
+              <p class="text-xs text-ink-muted">Grant an ERC-20 spending allowance via <code class="font-mono">approve()</code></p>
+            </div>
+          </div>
+
+          <form id="approveForm" class="space-y-4" novalidate>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="approveSpenderInput" class="text-xs font-semibold text-plum">Spender Address</label>
+                <button type="button" id="fillApproveServiceAddr" class="text-[11px] font-semibold text-coral hover:underline">
+                  Use Service Wallet
+                </button>
+              </div>
+              <input
+                id="approveSpenderInput"
+                type="text"
+                placeholder="0x..."
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <div>
+              <label for="approveAmountInput" class="block text-xs font-semibold text-plum mb-1.5">Allowance Amount (CLT)</label>
+              <div class="relative">
+                <input
+                  id="approveAmountInput"
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="25"
+                  class="w-full px-3.5 pr-16 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-semibold text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+                />
+                <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-coral pointer-events-none">
+                  CLT
+                </span>
+              </div>
+            </div>
+
+            <button
+              id="approveSubmitBtn"
+              type="submit"
+              data-tx-btn
+              class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-coral hover:bg-coral-hover text-white text-sm font-semibold shadow-coralBtn transition"
+            >
+              Approve Spender
+            </button>
+          </form>
+        </div>
+
+        <!-- Card 2: Allowance Lookup -->
+        <div class="bg-white rounded-2xl p-6 shadow-card border border-plum/10">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-plum-light text-plum flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            </div>
+            <div>
+              <h4 class="text-base font-bold text-plum">Allowance Lookup</h4>
+              <p class="text-xs text-ink-muted">Check remaining spending limit via <code class="font-mono">allowance()</code></p>
+            </div>
+          </div>
+
+          <form id="allowanceLookupForm" class="space-y-4" novalidate>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="allowanceOwnerInput" class="text-xs font-semibold text-plum">Owner Address</label>
+                <button type="button" id="fillAllowanceOwnerMy" class="text-[11px] font-semibold text-coral hover:underline">
+                  My Wallet
+                </button>
+              </div>
+              <input
+                id="allowanceOwnerInput"
+                type="text"
+                placeholder="0x..."
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="allowanceSpenderInput" class="text-xs font-semibold text-plum">Spender Address</label>
+                <button type="button" id="fillAllowanceSpenderService" class="text-[11px] font-semibold text-plum hover:text-coral hover:underline">
+                  Service Wallet
+                </button>
+              </div>
+              <input
+                id="allowanceSpenderInput"
+                type="text"
+                placeholder="0x..."
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <button
+              id="checkAllowanceBtn"
+              type="submit"
+              class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-plum hover:bg-plum-dark text-white text-sm font-semibold transition"
+            >
+              Check Allowance
+            </button>
+
+            <div
+              id="allowanceResultBox"
+              class="hidden rounded-xl bg-plum-light/70 border border-plum/10 p-4"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Remaining Allowance</p>
+                <button
+                  type="button"
+                  id="quickRevokeFromLookupBtn"
+                  class="text-[11px] font-bold text-coral hover:underline"
+                >
+                  Copy to Revoke ↓
+                </button>
+              </div>
+              <p id="allowanceResultValue" class="mt-1 text-2xl font-extrabold text-plum"></p>
+              <p id="allowanceResultMeta" class="mt-1 text-[11px] font-mono text-ink-muted break-all"></p>
+            </div>
+          </form>
+        </div>
+
+        <!-- Card 3: Delegated Transfer (transferFrom) -->
+        <div class="bg-white rounded-2xl p-6 shadow-card border border-plum/10">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-plum-light text-plum flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
+              </svg>
+            </div>
+            <div>
+              <h4 class="text-base font-bold text-plum">Delegated Transfer</h4>
+              <p class="text-xs text-ink-muted">Spend approved budget via <code class="font-mono">transferFrom(from, to, amount)</code></p>
+            </div>
+          </div>
+
+          <form id="transferFromForm" class="space-y-4" novalidate>
+            <div>
+              <label for="tfFromInput" class="block text-xs font-semibold text-plum mb-1.5">From Address (Owner)</label>
+              <input
+                id="tfFromInput"
+                type="text"
+                placeholder="0x... (owner who approved you)"
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="tfToInput" class="text-xs font-semibold text-plum">To Address (Recipient)</label>
+                <button type="button" id="fillTfToMy" class="text-[11px] font-semibold text-coral hover:underline">
+                  My Wallet
+                </button>
+              </div>
+              <input
+                id="tfToInput"
+                type="text"
+                placeholder="0x..."
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <div>
+              <label for="tfAmountInput" class="block text-xs font-semibold text-plum mb-1.5">Amount (CLT)</label>
+              <div class="relative">
+                <input
+                  id="tfAmountInput"
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="0.00"
+                  class="w-full px-3.5 pr-16 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-semibold text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+                />
+                <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-coral pointer-events-none">
+                  CLT
+                </span>
+              </div>
+            </div>
+
+            <button
+              id="transferFromSubmitBtn"
+              type="submit"
+              data-tx-btn
+              class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-plum hover:bg-plum-dark text-white text-sm font-semibold transition"
+            >
+              Execute Delegated Transfer
+            </button>
+          </form>
+        </div>
+
+        <!-- Card 4: Revoke Allowance -->
+        <div class="bg-white rounded-2xl p-6 shadow-card border border-coral-border/80 flex flex-col">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-coral-light text-coral flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+              </svg>
+            </div>
+            <div>
+              <h4 class="text-base font-bold text-plum">Revoke Allowance</h4>
+              <p class="text-xs text-ink-muted">Reset a spender's allowance to <strong class="text-plum">0 CLT</strong></p>
+            </div>
+          </div>
+
+          <p class="text-xs sm:text-sm text-ink-muted leading-relaxed mb-4">
+            Need to cancel delegated spending access? Enter the spender address below to submit <code class="font-mono text-plum">approve(spender, 0)</code> from your connected wallet.
+          </p>
+
+          <form id="revokeForm" class="space-y-4 flex-1 flex flex-col" novalidate>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="revokeSpenderInput" class="text-xs font-semibold text-plum">Spender Address to Revoke</label>
+                <button type="button" id="fillRevokeServiceAddr" class="text-[11px] font-semibold text-coral hover:underline">
+                  Use Service Wallet
+                </button>
+              </div>
+              <input
+                id="revokeSpenderInput"
+                type="text"
+                placeholder="0x..."
+                autocomplete="off"
+                class="w-full px-3.5 py-2.5 rounded-xl border border-plum/15 bg-surface/60 focus:bg-white text-sm font-mono text-plum placeholder:text-ink-subtle focus:outline-none focus:ring-2 focus:ring-coral/40 focus:border-coral transition"
+              />
+            </div>
+
+            <button
+              id="revokeSubmitBtn"
+              type="submit"
+              data-tx-btn
+              class="mt-auto w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-coral text-coral hover:text-white border-2 border-coral text-sm font-bold transition"
+            >
+              Revoke Allowance (Set to 0)
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TRANSACTION HISTORY (SESSION)                                      -->
+    <!-- ================================================================== -->
+    <section class="bg-white rounded-3xl shadow-card border border-plum/10 overflow-hidden">
+      <div class="px-6 py-4 border-b border-plum/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-plum flex items-center gap-2">
+            Session Transaction History
+            <span
+              id="txHistoryCount"
+              class="px-2 py-0.5 rounded-full text-xs font-bold bg-plum-light text-plum"
+            >
+              0
+            </span>
+          </h3>
+          <p class="text-xs text-ink-muted">Tracks actions submitted during this browser session.</p>
+        </div>
+        <button
+          id="clearHistoryBtn"
+          type="button"
+          class="self-start sm:self-center px-3 py-1.5 rounded-lg text-xs font-semibold text-ink-muted hover:text-coral hover:bg-coral-light border border-plum/10 transition hidden"
+        >
+          Clear History
+        </button>
+      </div>
+
+      <!-- Empty State -->
+      <div id="txHistoryEmpty" class="px-6 py-10 text-center">
+        <p class="text-sm font-semibold text-plum">No transactions yet</p>
+        <p class="mt-1 text-xs text-ink-muted">
+          Redemptions, transfers, approvals, revocations, and delegated transfers will appear here with live status updates.
+        </p>
+      </div>
+
+      <!-- Table -->
+      <div id="txHistoryTableWrap" class="hidden overflow-x-auto">
+        <table class="w-full text-left border-collapse min-w-[680px]">
+          <thead>
+            <tr class="bg-surface text-[11px] uppercase tracking-wider font-bold text-ink-subtle border-b border-plum/10">
+              <th class="px-6 py-3">Time</th>
+              <th class="px-4 py-3">Action</th>
+              <th class="px-4 py-3">Details</th>
+              <th class="px-4 py-3">Network</th>
+              <th class="px-4 py-3">Status</th>
+              <th class="px-6 py-3 text-right">Transaction Hash</th>
+            </tr>
+          </thead>
+          <tbody id="txHistoryBody" class="divide-y divide-plum/5 text-sm"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-plum/10 bg-white mt-8">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-ink-muted">
+      <p>
+        <strong class="text-plum">Campus Loyalty Token (CLT)</strong> — College Blockchain Project Frontend
+      </p>
+      <p>
+        Built with HTML, Tailwind CSS, vanilla JS &amp; <span class="font-semibold text-plum">ethers.js v6.13.5</span>
+      </p>
+    </div>
+  </footer>
+
+  <!-- ==================================================================== -->
+  <!-- APPLICATION JAVASCRIPT                                               -->
+  <!-- ==================================================================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      /* ================================================================
+       * 1. SMART CONTRACT CONFIGURATION (Edit these after deploying!)
+       * ================================================================ */
+
+      // TODO: Paste your deployed CLT ERC-20 contract address below
+      const CONTRACT_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+      // Configurable placeholder Service Test Wallet (Hardhat Account #1 by default)
+      // Replace with your team's designated Campus Service Test Wallet address
+      const SERVICE_WALLET_ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+
+      // Standard ERC-20 ABI covering all required read/write methods and events
+      const CONTRACT_ABI = [
+        {
+          inputs: [],
+          name: 'name',
+          outputs: [{ internalType: 'string', name: '', type: 'string' }],
+          stateMutability: 'view',
+          type: 'function',
+        },
+        {
+          inputs: [],
+          name: 'symbol',
+          outputs: [{ internalType: 'string', name: '', type: 'string' }],
+          stateMutability: 'view',
+          type: 'function',
+        },
+        {
+          inputs: [],
+          name: 'decimals',
+          outputs: [{ internalType: 'uint8', name: '', type: 'uint8' }],
+          stateMutability: 'view',
+          type: 'function',
+        },
+        {
+          inputs: [],
+          name: 'totalSupply',
+          outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
+          stateMutability: 'view',
+          type: 'function',
+        },
+        {
+          inputs: [{ internalType: 'address', name: 'account', type: 'address' }],
+          name: 'balanceOf',
+          outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
+          stateMutability: 'view',
+          type: 'function',
+        },
+        {
+          inputs: [
+            { internalType: 'address', name: 'to', type: 'address' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' },
+          ],
+          name: 'transfer',
+          outputs: [{ internalType: 'bool', name: '', type: 'bool' }],
+          stateMutability: 'nonpayable',
+          type: 'function',
+        },
+        {
+          inputs: [
+            { internalType: 'address', name: 'spender', type: 'address' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }],
+          name: 'approve',
+          outputs: [{ internalType: 'bool', name: '', type: 'bool' }],
+          stateMutability: 'nonpayable',
+          type: 'function',
+        },
+        {
+          inputs: [
+            { internalType: 'address', name: 'owner', type: 'address' },
+            { internalType: 'address', name: 'spender', type: 'address' },
+          ],
+          name: 'allowance',
+          outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
+          stateMutability: 'view',
+          type: 'function',
+        },
+        {
+          inputs: [
+            { internalType: 'address', name: 'from', type: 'address' },
+            { internalType: 'address', name: 'to', type: 'address' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' },
+          ],
+          name: 'transferFrom',
+          outputs: [{ internalType: 'bool', name: '', type: 'bool' }],
+          stateMutability: 'nonpayable',
+          type: 'function',
+        },
+        {
+          anonymous: false,
+          inputs: [
+            { indexed: true, internalType: 'address', name: 'from', type: 'address' },
+            { indexed: true, internalType: 'address', name: 'to', type: 'address' },
+            { indexed: false, internalType: 'uint256', name: 'value', type: 'uint256' },
+          ],
+          name: 'Transfer',
+          type: 'event',
+        },
+        {
+          anonymous: false,
+          inputs: [
+            { indexed: true, internalType: 'address', name: 'owner', type: 'address' },
+            { indexed: true, internalType: 'address', name: 'spender', type: 'address' },
+            { indexed: false, internalType: 'uint256', name: 'value', type: 'uint256' },
+          ],
+          name: 'Approval',
+          type: 'event',
+        },
+      ];
+
+      // Supported networks: Hardhat Local (31337) & Ethereum Sepolia (11155111)
+      const SUPPORTED_CHAINS = {
+        31337: {
+          name: 'Hardhat',
+          fullName: 'Hardhat Local',
+          hex: '0x7a69',
+          explorerTxUrl: null,
+          addParams: {
+            chainId: '0x7a69',
+            chainName: 'Hardhat Local',
+            nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
+            rpcUrls: ['http://127.0.0.1:8545'],
+          },
+        },
+        11155111: {
+          name: 'Sepolia',
+          fullName: 'Sepolia Testnet',
+          hex: '0xaa36a7',
+          explorerTxUrl: 'https://sepolia.etherscan.io/tx/',
+          addParams: {
+            chainId: '0xaa36a7',
+            chainName: 'Sepolia Testnet',
+            nativeCurrency: { name: 'SepoliaETH', symbol: 'ETH', decimals: 18 },
+            rpcUrls: ['https://rpc.sepolia.org'],
+            blockExplorerUrls: ['https://sepolia.etherscan.io'],
+          },
+        },
+      };
+
+      // Reward Catalog (3 campus-themed fictional rewards)
+      const REWARDS = [
+        {
+          id: 'coffee-voucher',
+          title: 'Campus Café Coffee Voucher',
+          category: 'Dining Perk',
+          cost: '5',
+          description: 'Redeem for any handcrafted latte, americano, or iced coffee at the Student Union Café.',
+          tag: 'Most Popular',
+          iconSvg: `
+            <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M18 8h1a3 3 0 010 6h-1M4 8h14v6a5 5 0 01-5 5H9a5 5 0 01-5-5V8zM8 4v1.5M12 3v2.5M16 4v1.5" />
+            </svg>
+          `,
+        },
+        {
+          id: 'library-print-pack',
+          title: 'Library Priority Print Pack',
+          category: 'Study Pass',
+          cost: '10',
+          description: 'Skip the finals-week queue with 50 color or black-and-white priority print credits at Central Library.',
+          tag: 'Student Essential',
+          iconSvg: `
+            <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z" />
+            </svg>
+          `,
+        },
+        {
+          id: 'event-vip-pass',
+          title: 'Event Hall VIP Pass',
+          category: 'Campus Life',
+          cost: '20',
+          description: 'Front-row reserved seating, backstage lounge access, and fast-track entry to the annual campus showcase.',
+          tag: 'Limited Tier',
+          iconSvg: `
+            <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 6v.75m0 3v.75m0 3v.75m0 3V18m-9-5.25h5.25M7.5 15h3M3.375 5.25c-.621 0-1.125.504-1.125 1.125v3.026a2.999 2.999 0 010 5.198v3.026c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-3.026a2.999 2.999 0 010-5.198V6.375c0-.621-.504-1.125-1.125-1.125H3.375z" />
+            </svg>
+          `,
+        },
+      ];
+
+      /* ================================================================
+       * 2. APPLICATION STATE
+       * ================================================================ */
+      const state = {
+        activeTab: 'catalog',
+        provider: null,
+        signer: null,
+        account: null,
+        chainId: null,
+        contract: null,
+        contractDeployed: false,
+        listenersAttached: false,
+        manuallyDisconnected: false,
+        isTxPending: false,
+        selectedOffer: null,
+        tokenMeta: {
+          name: 'Campus Loyalty Token',
+          symbol: 'CLT',
+          decimals: 18,
+          totalSupplyRaw: null,
+          userBalanceRaw: null,
+          loaded: false,
+        },
+        txHistory: [],
+        lastLiveTxHash: '',
+      };
+
+      /* ================================================================
+       * 3. DOM REFERENCES
+       * ================================================================ */
+      const el = {
+        toastContainer: document.getElementById('toastContainer'),
+        confirmModal: document.getElementById('confirmModal'),
+        confirmModalTitle: document.getElementById('confirmModalTitle'),
+        confirmModalMessage: document.getElementById('confirmModalMessage'),
+        confirmModalCancel: document.getElementById('confirmModalCancel'),
+        confirmModalOk: document.getElementById('confirmModalOk'),
+
+        connectWalletBtn: document.getElementById('connectWalletBtn'),
+        connectedControls: document.getElementById('connectedControls'),
+        networkBadge: document.getElementById('networkBadge'),
+        networkDot: document.getElementById('networkDot'),
+        networkLabel: document.getElementById('networkLabel'),
+        mobileNetworkRow: document.getElementById('mobileNetworkRow'),
+        mobileNetworkBadge: document.getElementById('mobileNetworkBadge'),
+        mobileNetworkDot: document.getElementById('mobileNetworkDot'),
+        mobileNetworkLabel: document.getElementById('mobileNetworkLabel'),
+        copyAddressBtn: document.getElementById('copyAddressBtn'),
+        walletAddressLabel: document.getElementById('walletAddressLabel'),
+        disconnectWalletBtn: document.getElementById('disconnectWalletBtn'),
+        selectedOfferBadge: document.getElementById('selectedOfferBadge'),
+
+        wrongNetworkBanner: document.getElementById('wrongNetworkBanner'),
+        wrongNetworkInfo: document.getElementById('wrongNetworkInfo'),
+        switchHardhatBtn: document.getElementById('switchHardhatBtn'),
+        switchSepoliaBtn: document.getElementById('switchSepoliaBtn'),
+
+        configNoticeBanner: document.getElementById('configNoticeBanner'),
+        configNoticeText: document.getElementById('configNoticeText'),
+
+        heroBalanceValue: document.getElementById('heroBalanceValue'),
+        heroStatusText: document.getElementById('heroStatusText'),
+        heroRefreshBtn: document.getElementById('heroRefreshBtn'),
+
+        liveTxBanner: document.getElementById('liveTxBanner'),
+        liveTxIcon: document.getElementById('liveTxIcon'),
+        liveTxBadge: document.getElementById('liveTxBadge'),
+        liveTxAction: document.getElementById('liveTxAction'),
+        liveTxMessage: document.getElementById('liveTxMessage'),
+        liveTxHashRow: document.getElementById('liveTxHashRow'),
+        liveTxHash: document.getElementById('liveTxHash'),
+        liveTxCopyBtn: document.getElementById('liveTxCopyBtn'),
+        liveTxExplorerLink: document.getElementById('liveTxExplorerLink'),
+        dismissTxBannerBtn: document.getElementById('dismissTxBannerBtn'),
+
+        rewardsGrid: document.getElementById('rewardsGrid'),
+        catalogServiceWallet: document.getElementById('catalogServiceWallet'),
+
+        dashboardRefreshBtn: document.getElementById('dashboardRefreshBtn'),
+        metaName: document.getElementById('metaName'),
+        metaSymbol: document.getElementById('metaSymbol'),
+        metaTotalSupply: document.getElementById('metaTotalSupply'),
+        metaMyBalance: document.getElementById('metaMyBalance'),
+        metaMyDecimals: document.getElementById('metaMyDecimals'),
+        dashboardContractAddress: document.getElementById('dashboardContractAddress'),
+        copyContractBtn: document.getElementById('copyContractBtn'),
+
+        balanceLookupForm: document.getElementById('balanceLookupForm'),
+        lookupAddressInput: document.getElementById('lookupAddressInput'),
+        lookupBalanceBtn: document.getElementById('lookupBalanceBtn'),
+        lookupResultBox: document.getElementById('lookupResultBox'),
+        lookupResultValue: document.getElementById('lookupResultValue'),
+        lookupResultAddress: document.getElementById('lookupResultAddress'),
+        fillLookupMyAddr: document.getElementById('fillLookupMyAddr'),
+        fillLookupServiceAddr: document.getElementById('fillLookupServiceAddr'),
+
+        transferForm: document.getElementById('transferForm'),
+        transferToInput: document.getElementById('transferToInput'),
+        transferAmountInput: document.getElementById('transferAmountInput'),
+        transferSubmitBtn: document.getElementById('transferSubmitBtn'),
+        fillTransferServiceAddr: document.getElementById('fillTransferServiceAddr'),
+        fillTransferMaxBtn: document.getElementById('fillTransferMaxBtn'),
+
+        redemptionEmptyState: document.getElementById('redemptionEmptyState'),
+        redemptionPreviewCard: document.getElementById('redemptionPreviewCard'),
+        previewIconWrap: document.getElementById('previewIconWrap'),
+        previewRewardTitle: document.getElementById('previewRewardTitle'),
+        previewRewardDesc: document.getElementById('previewRewardDesc'),
+        previewServiceWallet: document.getElementById('previewServiceWallet'),
+        copyServiceWalletBtn: document.getElementById('copyServiceWalletBtn'),
+        redemptionInlineWarning: document.getElementById('redemptionInlineWarning'),
+        previewCost: document.getElementById('previewCost'),
+        previewCurrentBalance: document.getElementById('previewCurrentBalance'),
+        previewAfterBalance: document.getElementById('previewAfterBalance'),
+        confirmRedemptionBtn: document.getElementById('confirmRedemptionBtn'),
+        cancelRedemptionBtn: document.getElementById('cancelRedemptionBtn'),
+
+        approveForm: document.getElementById('approveForm'),
+        approveSpenderInput: document.getElementById('approveSpenderInput'),
+        approveAmountInput: document.getElementById('approveAmountInput'),
+        approveSubmitBtn: document.getElementById('approveSubmitBtn'),
+        fillApproveServiceAddr: document.getElementById('fillApproveServiceAddr'),
+
+        allowanceLookupForm: document.getElementById('allowanceLookupForm'),
+        allowanceOwnerInput: document.getElementById('allowanceOwnerInput'),
+        allowanceSpenderInput: document.getElementById('allowanceSpenderInput'),
+        checkAllowanceBtn: document.getElementById('checkAllowanceBtn'),
+        allowanceResultBox: document.getElementById('allowanceResultBox'),
+        allowanceResultValue: document.getElementById('allowanceResultValue'),
+        allowanceResultMeta: document.getElementById('allowanceResultMeta'),
+        fillAllowanceOwnerMy: document.getElementById('fillAllowanceOwnerMy'),
+        fillAllowanceSpenderService: document.getElementById('fillAllowanceSpenderService'),
+        quickRevokeFromLookupBtn: document.getElementById('quickRevokeFromLookupBtn'),
+
+        transferFromForm: document.getElementById('transferFromForm'),
+        tfFromInput: document.getElementById('tfFromInput'),
+        tfToInput: document.getElementById('tfToInput'),
+        tfAmountInput: document.getElementById('tfAmountInput'),
+        transferFromSubmitBtn: document.getElementById('transferFromSubmitBtn'),
+        fillTfToMy: document.getElementById('fillTfToMy'),
+
+        revokeForm: document.getElementById('revokeForm'),
+        revokeSpenderInput: document.getElementById('revokeSpenderInput'),
+        revokeSubmitBtn: document.getElementById('revokeSubmitBtn'),
+        fillRevokeServiceAddr: document.getElementById('fillRevokeServiceAddr'),
+
+        txHistoryCount: document.getElementById('txHistoryCount'),
+        txHistoryEmpty: document.getElementById('txHistoryEmpty'),
+        txHistoryTableWrap: document.getElementById('txHistoryTableWrap'),
+        txHistoryBody: document.getElementById('txHistoryBody'),
+        clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+      };
+
+      /* ================================================================
+       * 4. UTILITY & FORMATTING HELPERS
+       * ================================================================ */
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#039;');
+      }
+
+      function shortenAddress(addr, front = 6, back = 4) {
+        if (!addr || addr.length < front + back + 3) return addr || '';
+        return `${addr.slice(0, front)}...${addr.slice(-back)}`;
+      }
+
+      function isZeroAddress(addr) {
+        return !addr || /^0x0{40}$/i.test(addr.trim());
+      }
+
+      function isContractConfigured() {
+        return ethers.isAddress(CONTRACT_ADDRESS) && !isZeroAddress(CONTRACT_ADDRESS);
+      }
+
+      function isSupportedChain(chainId) {
+        return Boolean(SUPPORTED_CHAINS[Number(chainId)]);
+      }
+
+      function formatTokenAmount(rawBigInt, decimals = state.tokenMeta.decimals, maxFrac = 4) {
+        if (rawBigInt === null || rawBigInt === undefined) return '—';
+        try {
+          const full = ethers.formatUnits(rawBigInt, decimals);
+          const [intPart, decPart = ''] = full.split('.');
+          const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+          const trimmedDec = decPart.slice(0, maxFrac).replace(/0+$/, '');
+          return trimmedDec ? `${formattedInt}.${trimmedDec}` : formattedInt;
+        } catch {
+          return '0';
+        }
+      }
+
+      function parseTokenInput(amountStr, { allowZero = false } = {}) {
+        const cleaned = String(amountStr ?? '').trim();
+        if (!cleaned) {
+          throw new Error('Please enter a token amount.');
+        }
+        if (!/^\d+(\.\d+)?$/.test(cleaned)) {
+          throw new Error('Please enter a valid positive number.');
+        }
+        const decimals = state.tokenMeta.decimals ?? 18;
+        const fraction = cleaned.split('.')[1] || '';
+        if (fraction.length > decimals) {
+          throw new Error(`Amount cannot have more than ${decimals} decimal places.`);
+        }
+        const parsed = ethers.parseUnits(cleaned, decimals);
+        if (!allowZero && parsed <= 0n) {
+          throw new Error('Amount must be greater than 0.');
+        }
+        return parsed;
+      }
+
+      function getExplorerTxUrl(chainId, hash) {
+        const chain = SUPPORTED_CHAINS[Number(chainId)];
+        if (!chain || !chain.explorerTxUrl || !hash) return null;
+        return `${chain.explorerTxUrl}${hash}`;
+      }
+
+      async function copyText(text, label = 'Copied to clipboard') {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('success', 'Copied', label, 2200);
+        } catch {
+          showToast('error', 'Copy Failed', 'Could not copy automatically. Please copy it manually.');
+        }
+      }
+
+      function parseWeb3Error(err) {
+        if (!err) return 'An unknown error occurred.';
+
+        const code = err.code ?? err?.info?.error?.code;
+        const rawMsg =
+          err.shortMessage ||
+          err.reason ||
+          err?.info?.error?.message ||
+          err?.error?.message ||
+          err.message ||
+          'Transaction failed.';
+
+        const lower = rawMsg.toLowerCase();
+
+        if (code === 'ACTION_REJECTED' || code === 4001 || lower.includes('user rejected') || lower.includes('user denied')) {
+          return 'Transaction rejected in MetaMask.';
+        }
+        if (lower.includes('insufficient allowance') || lower.includes('erc20insufficientallowance')) {
+          return 'Insufficient allowance. Ask the token owner to approve a higher budget first.';
+        }
+        if (lower.includes('insufficient balance') || lower.includes('exceeds balance') || lower.includes('erc20insufficientbalance')) {
+          return 'Insufficient CLT balance for this transaction.';
+        }
+        if (code === 'INSUFFICIENT_FUNDS' || lower.includes('insufficient funds for gas')) {
+          return 'Insufficient ETH in your wallet to pay gas fees.';
+        }
+        if (code === 'INVALID_ARGUMENT' && lower.includes('address')) {
+          return 'Invalid Ethereum wallet address format.';
+        }
+        if (code === 'BAD_DATA' || lower.includes('could not decode result data')) {
+          return 'Could not read ERC-20 data from this address. Check CONTRACT_ADDRESS and your selected network.';
+        }
+        if (lower.includes('nonce too high') || lower.includes('nonce has already been used')) {
+          return 'Wallet nonce mismatch. Try resetting your MetaMask account activity tab if using Hardhat.';
+        }
+        if (lower.includes('network changed')) {
+          return 'Network changed mid-request. Please verify your network and try again.';
+        }
+
+        // Clean verbose ethers trailing JSON blobs
+        return rawMsg.length > 180 ? `${rawMsg.slice(0, 180)}...` : rawMsg;
+      }
+
+      /* ================================================================
+       * 5. TOAST NOTIFICATIONS & STYLED CONFIRM MODAL (No alert/confirm)
+       * ================================================================ */
+      function showToast(type, title, message, duration = 4500) {
+        const styles = {
+          success: {
+            wrap: 'bg-white border-emerald-200 text-plum',
+            iconWrap: 'bg-emerald-100 text-emerald-600',
+            icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />',
+          },
+          error: {
+            wrap: 'bg-white border-red-200 text-plum',
+            iconWrap: 'bg-red-100 text-red-600',
+            icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />',
+          },
+          pending: {
+            wrap: 'bg-white border-amber-200 text-plum',
+            iconWrap: 'bg-amber-100 text-amber-600',
+            icon: null, // uses spinner
+          },
+          info: {
+            wrap: 'bg-white border-plum/15 text-plum',
+            iconWrap: 'bg-plum-light text-plum',
+            icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />',
+          },
+        };
+
+        const cfg = styles[type] || styles.info;
+        const toast = document.createElement('div');
+        toast.className = `toast-enter pointer-events-auto rounded-2xl border shadow-lg p-3.5 flex items-start gap-3 ${cfg.wrap}`;
+        toast.innerHTML = `
+          <div class="w-8 h-8 rounded-xl ${cfg.iconWrap} flex items-center justify-center shrink-0">
+            ${
+              cfg.icon
+                ? `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">${cfg.icon}</svg>`
+                : '<span class="spinner"></span>'
+            }
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-xs font-bold text-plum">${escapeHtml(title)}</p>
+            <p class="mt-0.5 text-xs text-ink-muted leading-snug break-words">${escapeHtml(message)}</p>
+          </div>
+          <button type="button" class="text-ink-subtle hover:text-plum p-0.5 rounded transition" aria-label="Close notification">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        `;
+
+        const dismiss = () => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateX(16px)';
+          toast.style.transition = 'all 0.18s ease';
+          setTimeout(() => toast.remove(), 190);
+        };
+
+        toast.querySelector('button').addEventListener('click', dismiss);
+        el.toastContainer.appendChild(toast);
+
+        if (duration > 0) {
+          setTimeout(dismiss, duration);
+        }
+        return { dismiss };
+      }
+
+      function showConfirmModal(title, message, confirmLabel = 'Confirm') {
+        return new Promise((resolve) => {
+          el.confirmModalTitle.textContent = title;
+          el.confirmModalMessage.textContent = message;
+          el.confirmModalOk.textContent = confirmLabel;
+          el.confirmModal.classList.remove('hidden');
+          el.confirmModal.classList.add('flex');
+
+          const onOk = () => cleanup(true);
+          const onCancel = () => cleanup(false);
+          const onBackdrop = (e) => {
+            if (e.target === el.confirmModal) cleanup(false);
+          };
+          const onKeyDown = (e) => {
+            if (e.key === 'Escape') cleanup(false);
+          };
+
+          const cleanup = (result) => {
+            el.confirmModal.classList.add('hidden');
+            el.confirmModal.classList.remove('flex');
+            el.confirmModalOk.removeEventListener('click', onOk);
+            el.confirmModalCancel.removeEventListener('click', onCancel);
+            el.confirmModal.removeEventListener('click', onBackdrop);
+            document.removeEventListener('keydown', onKeyDown);
+            resolve(result);
+          };
+
+          el.confirmModalOk.addEventListener('click', onOk);
+          el.confirmModalCancel.addEventListener('click', onCancel);
+          el.confirmModal.addEventListener('click', onBackdrop);
+          document.addEventListener('keydown', onKeyDown);
+        });
+      }
+
+      /* ================================================================
+       * 6. LIVE TRANSACTION BANNER & HISTORY
+       * ================================================================ */
+      function setLiveTxBanner(status, action, message, hash = '', chainId = state.chainId) {
+        const map = {
+          pending: {
+            border: 'border-amber-200',
+            iconWrap: 'bg-amber-100 text-amber-600',
+            badge: 'bg-amber-100 text-amber-800',
+            label: 'Pending',
+            icon: '<span class="spinner"></span>',
+          },
+          confirmed: {
+            border: 'border-emerald-200',
+            iconWrap: 'bg-emerald-100 text-emerald-600',
+            badge: 'bg-emerald-100 text-emerald-800',
+            label: 'Confirmed',
+            icon: '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>',
+          },
+          error: {
+            border: 'border-red-200',
+            iconWrap: 'bg-red-100 text-red-600',
+            badge: 'bg-red-100 text-red-800',
+            label: 'Failed',
+            icon: '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>',
+          },
+          rejected: {
+            border: 'border-coral-border',
+            iconWrap: 'bg-coral-light text-coral',
+            badge: 'bg-coral-light text-coral',
+            label: 'Rejected',
+            icon: '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" /></svg>',
+          },
+        };
+
+        const cfg = map[status] || map.pending;
+        el.liveTxBanner.className = `rounded-2xl border ${cfg.border} p-4 sm:p-5 bg-white shadow-card transition-all`;
+        el.liveTxIcon.className = `w-9 h-9 rounded-xl ${cfg.iconWrap} flex items-center justify-center shrink-0`;
+        el.liveTxIcon.innerHTML = cfg.icon;
+        el.liveTxBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold ${cfg.badge}`;
+        el.liveTxBadge.textContent = cfg.label;
+        el.liveTxAction.textContent = action;
+        el.liveTxMessage.textContent = message;
+
+        state.lastLiveTxHash = hash || '';
+        if (hash) {
+          el.liveTxHash.textContent = hash;
+          el.liveTxHashRow.classList.remove('hidden');
+          const explorerUrl = getExplorerTxUrl(chainId, hash);
+          if (explorerUrl) {
+            el.liveTxExplorerLink.href = explorerUrl;
+            el.liveTxExplorerLink.classList.remove('hidden');
+          } else {
+            el.liveTxExplorerLink.classList.add('hidden');
+          }
+        } else {
+          el.liveTxHashRow.classList.add('hidden');
+          el.liveTxExplorerLink.classList.add('hidden');
+        }
+      }
+
+      function addHistoryEntry({ action, details, status, hash = '', chainId = state.chainId }) {
+        const entry = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          action,
+          details,
+          status,
+          hash,
+          chainId,
+        };
+        state.txHistory.unshift(entry);
+        renderTxHistory();
+        return entry.id;
+      }
+
+      function updateHistoryEntry(id, patch) {
+        const entry = state.txHistory.find((item) => item.id === id);
+        if (!entry) return;
+        Object.assign(entry, patch);
+        renderTxHistory();
+      }
+
+      function renderTxHistory() {
+        const count = state.txHistory.length;
+        el.txHistoryCount.textContent = String(count);
+
+        if (count === 0) {
+          el.txHistoryEmpty.classList.remove('hidden');
+          el.txHistoryTableWrap.classList.add('hidden');
+          el.clearHistoryBtn.classList.add('hidden');
+          return;
+        }
+
+        el.txHistoryEmpty.classList.add('hidden');
+        el.txHistoryTableWrap.classList.remove('hidden');
+        el.clearHistoryBtn.classList.remove('hidden');
+
+        const badgeClass = {
+          Pending: 'bg-amber-100 text-amber-800',
+          Confirmed: 'bg-emerald-100 text-emerald-800',
+          Rejected: 'bg-coral-light text-coral',
+          Error: 'bg-red-100 text-red-700',
+        };
+
+        el.txHistoryBody.innerHTML = state.txHistory
+          .map((item) => {
+            const chainInfo = SUPPORTED_CHAINS[Number(item.chainId)];
+            const chainLabel = chainInfo ? `${chainInfo.name} (${item.chainId})` : item.chainId ? `Chain ${item.chainId}` : '—';
+            const explorerUrl = getExplorerTxUrl(item.chainId, item.hash);
+            const statusCls = badgeClass[item.status] || 'bg-surface text-plum';
+
+            let hashCell = '<span class="text-xs text-ink-subtle">—</span>';
+            if (item.hash) {
+              const shortHash = shortenAddress(item.hash, 10, 8);
+              if (explorerUrl) {
+                hashCell = `
+                  <a href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer"
+                     class="inline-flex items-center gap-1 font-mono text-xs font-semibold text-coral hover:text-coral-hover underline underline-offset-2">
+                    ${escapeHtml(shortHash)}
+                    <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                    </svg>
+                  </a>
+                `;
+              } else {
+                hashCell = `
+                  <button type="button" data-copy-hash="${escapeHtml(item.hash)}"
+                          class="font-mono text-xs font-semibold text-plum hover:text-coral transition"
+                          title="Copy full transaction hash">
+                    ${escapeHtml(shortHash)}
+                  </button>
+                `;
+              }
+            }
+
+            return `
+              <tr class="hover:bg-surface/60 transition">
+                <td class="px-6 py-3.5 text-xs text-ink-muted whitespace-nowrap">${escapeHtml(item.timestamp)}</td>
+                <td class="px-4 py-3.5 text-xs font-bold text-plum whitespace-nowrap">${escapeHtml(item.action)}</td>
+                <td class="px-4 py-3.5 text-xs text-ink-muted max-w-xs break-words">${escapeHtml(item.details)}</td>
+                <td class="px-4 py-3.5 text-xs text-ink-muted whitespace-nowrap">${escapeHtml(chainLabel)}</td>
+                <td class="px-4 py-3.5 whitespace-nowrap">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${statusCls}">
+                    ${item.status === 'Pending' ? '<span class="spinner" style="width:0.65rem;height:0.65rem;border-width:1.6px"></span>' : ''}
+                    ${escapeHtml(item.status)}
+                  </span>
+                </td>
+                <td class="px-6 py-3.5 text-right whitespace-nowrap">${hashCell}</td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+
+      /* ================================================================
+       * 7. BUTTON LOCKING (Duplicate Submission Prevention)
+       * ================================================================ */
+      function setTxPendingState(pending, activeBtn = null, pendingLabel = 'Processing...') {
+        state.isTxPending = pending;
+        const buttons = document.querySelectorAll('[data-tx-btn]');
+
+        buttons.forEach((btn) => {
+          btn.disabled = pending;
+          if (pending && btn === activeBtn) {
+            if (!btn.dataset.originalHtml) {
+              btn.dataset.originalHtml = btn.innerHTML;
+            }
+            btn.innerHTML = `<span class="spinner"></span><span>${escapeHtml(pendingLabel)}</span>`;
+          } else if (!pending && btn.dataset.originalHtml) {
+            btn.innerHTML = btn.dataset.originalHtml;
+            delete btn.dataset.originalHtml;
+          }
+        });
+      }
+
+      /* ================================================================
+       * 8. TAB NAVIGATION
+       * ================================================================ */
+      function switchTab(tabName) {
+        state.activeTab = tabName;
+
+        document.querySelectorAll('.tab-panel').forEach((panel) => {
+          panel.classList.toggle('active', panel.id === `tab-${tabName}`);
+        });
+
+        document.querySelectorAll('.nav-tab').forEach((btn) => {
+          const active = btn.dataset.tabTarget === tabName;
+          btn.className = active
+            ? 'nav-tab shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-plum text-white shadow-sm transition'
+            : 'nav-tab shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold text-ink-muted hover:text-plum hover:bg-plum-light/70 transition';
+        });
+
+        if (tabName === 'redemption') {
+          renderRedemptionPreview();
+        }
+      }
+
+      /* ================================================================
+       * 9. REWARD CATALOG & REDEMPTION PREVIEW
+       * ================================================================ */
+      function renderRewardsCatalog() {
+        el.catalogServiceWallet.textContent = shortenAddress(SERVICE_WALLET_ADDRESS, 6, 4);
+
+        el.rewardsGrid.innerHTML = REWARDS.map((reward) => {
+          const isSelected = state.selectedOffer?.id === reward.id;
+          return `
+            <article class="group bg-white rounded-3xl p-6 shadow-card hover:shadow-cardHover border ${
+              isSelected ? 'border-coral ring-2 ring-coral/20' : 'border-plum/10'
+            } flex flex-col justify-between transition-all duration-200 hover:-translate-y-1">
+              <div>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="w-14 h-14 rounded-2xl bg-coral-light text-coral flex items-center justify-center group-hover:scale-105 transition-transform">
+                    ${reward.iconSvg}
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-plum-light text-plum">
+                    ${escapeHtml(reward.tag)}
+                  </span>
+                </div>
+
+                <p class="mt-4 text-[11px] uppercase tracking-wider font-bold text-ink-subtle">
+                  ${escapeHtml(reward.category)}
+                </p>
+                <h4 class="mt-1 text-lg font-extrabold text-plum leading-snug">
+                  ${escapeHtml(reward.title)}
+                </h4>
+                <p class="mt-2 text-sm text-ink-muted leading-relaxed">
+                  ${escapeHtml(reward.description)}
+                </p>
+              </div>
+
+              <div class="mt-6 pt-4 border-t border-plum/10 flex items-center justify-between gap-3">
+                <div>
+                  <p class="text-[11px] font-semibold text-ink-subtle">Redemption Cost</p>
+                  <p class="text-xl font-extrabold text-coral">
+                    ${escapeHtml(reward.cost)} <span class="text-sm font-bold text-plum">${escapeHtml(state.tokenMeta.symbol || 'CLT')}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-select-offer="${escapeHtml(reward.id)}"
+                  class="px-4 py-2.5 rounded-xl text-sm font-semibold transition ${
+                    isSelected
+                      ? 'bg-plum hover:bg-plum-dark text-white'
+                      : 'bg-coral hover:bg-coral-hover text-white shadow-coralBtn'
+                  }"
+                >
+                  ${isSelected ? 'View Offer' : 'Select Offer'}
+                </button>
+              </div>
+            </article>
+          `;
+        }).join('');
+      }
+
+      function selectOffer(offerId) {
+        const found = REWARDS.find((r) => r.id === offerId);
+        if (!found) return;
+        state.selectedOffer = found;
+        el.selectedOfferBadge.classList.remove('hidden');
+        renderRewardsCatalog();
+        renderRedemptionPreview();
+        switchTab('redemption');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function clearSelectedOffer() {
+        state.selectedOffer = null;
+        el.selectedOfferBadge.classList.add('hidden');
+        renderRewardsCatalog();
+        renderRedemptionPreview();
+      }
+
+      function renderRedemptionPreview() {
+        const offer = state.selectedOffer;
+        if (!offer) {
+          el.redemptionEmptyState.classList.remove('hidden');
+          el.redemptionPreviewCard.classList.add('hidden');
+          return;
+        }
+
+        el.redemptionEmptyState.classList.add('hidden');
+        el.redemptionPreviewCard.classList.remove('hidden');
+
+        const sym = state.tokenMeta.symbol || 'CLT';
+        const decimals = state.tokenMeta.decimals ?? 18;
+        const costRaw = ethers.parseUnits(offer.cost, decimals);
+
+        el.previewIconWrap.innerHTML = offer.iconSvg;
+        el.previewRewardTitle.textContent = offer.title;
+        el.previewRewardDesc.textContent = offer.description;
+        el.previewServiceWallet.textContent = SERVICE_WALLET_ADDRESS;
+        el.previewCost.textContent = `${offer.cost} ${sym}`;
+
+        const userBal = state.tokenMeta.userBalanceRaw;
+        if (state.account && userBal !== null) {
+          el.previewCurrentBalance.textContent = `${formatTokenAmount(userBal, decimals)} ${sym}`;
+          const after = userBal - costRaw;
+          el.previewAfterBalance.textContent = after >= 0n ? `${formatTokenAmount(after, decimals)} ${sym}` : 'Insufficient balance';
+          el.previewAfterBalance.className =
+            after >= 0n ? 'font-extrabold text-emerald-600' : 'font-extrabold text-red-600';
+        } else {
+          el.previewCurrentBalance.textContent = '—';
+          el.previewAfterBalance.textContent = '—';
+          el.previewAfterBalance.className = 'font-extrabold text-plum';
+        }
+
+        // Inline contextual warning (does not block clicking Confirm if user wants explicit toast feedback, though validates cleanly)
+        let warn = '';
+        if (!state.account) {
+          warn = 'Connect MetaMask to complete this redemption on-chain.';
+        } else if (!isSupportedChain(state.chainId)) {
+          warn = 'Please switch MetaMask to Hardhat (31337) or Sepolia (11155111) before confirming.';
+        } else if (!isContractConfigured() || !state.contractDeployed) {
+          warn = 'Smart contract is not configured or not deployed on the selected network.';
+        } else if (!ethers.isAddress(SERVICE_WALLET_ADDRESS) || isZeroAddress(SERVICE_WALLET_ADDRESS)) {
+          warn = 'SERVICE_WALLET_ADDRESS is not set to a valid non-zero wallet address.';
+        } else if (userBal !== null && userBal < costRaw) {
+          warn = `Insufficient balance: you need ${offer.cost} ${sym}, but currently hold ${formatTokenAmount(userBal, decimals)} ${sym}.`;
+        }
+
+        if (warn) {
+          el.redemptionInlineWarning.textContent = warn;
+          el.redemptionInlineWarning.classList.remove('hidden');
+        } else {
+          el.redemptionInlineWarning.classList.add('hidden');
+        }
+      }
+
+      /* ================================================================
+       * 10. WALLET CONNECTION & NETWORK MANAGEMENT
+       * ================================================================ */
+      function updateConfigBanner() {
+        if (!isContractConfigured()) {
+          el.configNoticeText.innerHTML =
+            'Placeholder <code class="font-mono font-semibold">CONTRACT_ADDRESS</code> detected. Deploy your ERC-20 CLT contract and paste its address at the top of the <code class="font-mono font-semibold">&lt;script&gt;</code> section in <code class="font-mono font-semibold">index.html</code>.';
+          el.configNoticeBanner.classList.remove('hidden');
+          return;
+        }
+        if (state.account && isSupportedChain(state.chainId) && !state.contractDeployed) {
+          const chainName = SUPPORTED_CHAINS[Number(state.chainId)]?.fullName || `Chain ${state.chainId}`;
+          el.configNoticeText.innerHTML =
+            `No contract bytecode found at <code class="font-mono font-semibold">${escapeHtml(shortenAddress(CONTRACT_ADDRESS, 8, 6))}</code> on <strong>${escapeHtml(chainName)}</strong>. Confirm the address and network match your deployment.`;
+          el.configNoticeBanner.classList.remove('hidden');
+          return;
+        }
+        el.configNoticeBanner.classList.add('hidden');
+      }
+
+      function updateWalletUI() {
+        el.dashboardContractAddress.textContent = CONTRACT_ADDRESS;
+
+        if (!state.account) {
+          el.connectWalletBtn.classList.remove('hidden');
+          el.connectedControls.classList.add('hidden');
+          el.connectedControls.classList.remove('flex');
+          el.mobileNetworkRow.classList.add('hidden');
+          el.wrongNetworkBanner.classList.add('hidden');
+
+          el.heroBalanceValue.innerHTML = `— <span class="text-sm font-semibold text-coral">${escapeHtml(state.tokenMeta.symbol || 'CLT')}</span>`;
+          el.heroStatusText.textContent = 'Connect MetaMask to view balance';
+
+          el.metaName.textContent = '—';
+          el.metaSymbol.textContent = '—';
+          el.metaTotalSupply.textContent = '—';
+          el.metaMyBalance.textContent = '—';
+          el.metaMyDecimals.textContent = 'Decimals: —';
+
+          updateConfigBanner();
+          renderRedemptionPreview();
+          return;
+        }
+
+        el.connectWalletBtn.classList.add('hidden');
+        el.connectedControls.classList.remove('hidden');
+        el.connectedControls.classList.add('flex');
+        el.mobileNetworkRow.classList.remove('hidden');
+        el.walletAddressLabel.textContent = shortenAddress(state.account, 6, 4);
+
+        const supported = isSupportedChain(state.chainId);
+        const chainInfo = SUPPORTED_CHAINS[Number(state.chainId)];
+        const labelText = supported ? `${chainInfo.name} (${state.chainId})` : `Wrong Network (${state.chainId ?? '?'})`;
+
+        const applyBadge = (badgeEl, dotEl, textEl) => {
+          textEl.textContent = labelText;
+          if (supported) {
+            badgeEl.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-emerald-200 bg-emerald-50 text-emerald-800 transition';
+            dotEl.className = 'w-2 h-2 rounded-full bg-emerald-500';
+          } else {
+            badgeEl.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-amber-300 bg-amber-50 text-amber-900 transition';
+            dotEl.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+          }
+        };
+
+        applyBadge(el.networkBadge, el.networkDot, el.networkLabel);
+        applyBadge(el.mobileNetworkBadge, el.mobileNetworkDot, el.mobileNetworkLabel);
+
+        // Mobile badge compact sizing
+        el.mobileNetworkBadge.classList.remove('px-3', 'py-2', 'rounded-xl');
+        el.mobileNetworkBadge.classList.add('px-2.5', 'py-1', 'rounded-lg', 'text-[11px]');
+
+        if (!supported) {
+          el.wrongNetworkInfo.textContent = `Chain ID ${state.chainId}`;
+          el.wrongNetworkBanner.classList.remove('hidden');
+          el.heroStatusText.textContent = 'Switch to Hardhat (31337) or Sepolia (11155111)';
+        } else {
+          el.wrongNetworkBanner.classList.add('hidden');
+        }
+
+        // Metadata display
+        const sym = state.tokenMeta.symbol || 'CLT';
+        if (state.tokenMeta.loaded) {
+          el.metaName.textContent = state.tokenMeta.name;
+          el.metaSymbol.textContent = sym;
+          el.metaTotalSupply.textContent = `${formatTokenAmount(state.tokenMeta.totalSupplyRaw, state.tokenMeta.decimals, 2)} ${sym}`;
+          el.metaMyBalance.textContent = `${formatTokenAmount(state.tokenMeta.userBalanceRaw, state.tokenMeta.decimals, 4)} ${sym}`;
+          el.metaMyDecimals.textContent = `Decimals: ${state.tokenMeta.decimals}`;
+
+          el.heroBalanceValue.innerHTML = `${escapeHtml(formatTokenAmount(state.tokenMeta.userBalanceRaw, state.tokenMeta.decimals, 4))} <span class="text-sm font-semibold text-coral">${escapeHtml(sym)}</span>`;
+          el.heroStatusText.textContent = `${chainInfo?.fullName || `Chain ${state.chainId}`} • ${shortenAddress(state.account, 6, 4)}`;
+        } else {
+          el.metaName.textContent = '—';
+          el.metaSymbol.textContent = '—';
+          el.metaTotalSupply.textContent = '—';
+          el.metaMyBalance.textContent = '—';
+          el.metaMyDecimals.textContent = 'Decimals: —';
+          el.heroBalanceValue.innerHTML = `— <span class="text-sm font-semibold text-coral">CLT</span>`;
+          if (supported) {
+            el.heroStatusText.textContent = isContractConfigured()
+              ? 'Contract not detected on this network'
+              : 'Set CONTRACT_ADDRESS to load balances';
+          }
+        }
+
+        updateConfigBanner();
+        renderRewardsCatalog();
+        renderRedemptionPreview();
+      }
+
+      function attachWalletListeners() {
+        if (!window.ethereum || state.listenersAttached) return;
+
+        window.ethereum.on('accountsChanged', async (accounts) => {
+          if (state.manuallyDisconnected) return;
+          if (!accounts || accounts.length === 0) {
+            resetConnection(false);
+            showToast('info', 'Wallet Disconnected', 'MetaMask account disconnected.');
+            return;
+          }
+          try {
+            await syncProviderState(accounts[0]);
+            showToast('info', 'Account Changed', `Switched to ${shortenAddress(accounts[0], 6, 4)}.`);
+          } catch (err) {
+            showToast('error', 'Account Switch Error', parseWeb3Error(err));
+          }
+        });
+
+        window.ethereum.on('chainChanged', async () => {
+          if (state.manuallyDisconnected || !state.account) return;
+          // Always recreate BrowserProvider in ethers v6 when chain changes
+          try {
+            await syncProviderState(state.account);
+            const info = SUPPORTED_CHAINS[Number(state.chainId)];
+            if (info) {
+              showToast('info', 'Network Changed', `Connected to ${info.fullName} (${state.chainId}).`);
+            } else {
+              showToast('error', 'Wrong Network', `Chain ID ${state.chainId} is not supported. Use Hardhat (31337) or Sepolia (11155111).`);
+            }
+          } catch (err) {
+            showToast('error', 'Network Error', parseWeb3Error(err));
+          }
+        });
+
+        state.listenersAttached = true;
+      }
+
+      async function syncProviderState(preferredAccount = null) {
+        if (!window.ethereum) return;
+
+        const provider = new ethers.BrowserProvider(window.ethereum);
+        const network = await provider.getNetwork();
+        const chainId = Number(network.chainId);
+
+        let account = preferredAccount;
+        if (!account) {
+          const accounts = await provider.send('eth_accounts', []);
+          account = accounts[0] || null;
+        }
+
+        state.provider = provider;
+        state.chainId = chainId;
+        state.account = account ? ethers.getAddress(account) : null;
+        state.signer = state.account ? await provider.getSigner(state.account) : null;
+        state.contract = null;
+        state.contractDeployed = false;
+        state.tokenMeta.loaded = false;
+        state.tokenMeta.userBalanceRaw = null;
+        state.tokenMeta.totalSupplyRaw = null;
+
+        if (state.account && isSupportedChain(chainId) && isContractConfigured()) {
+          const code = await provider.getCode(CONTRACT_ADDRESS);
+          if (code && code !== '0x') {
+            state.contractDeployed = true;
+            state.contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, state.signer);
+            await refreshContractData({ silent: true });
+          }
+        }
+
+        updateWalletUI();
+      }
+
+      async function connectWallet() {
+        if (!window.ethereum) {
+          showToast(
+            'error',
+            'MetaMask Not Found',
+            'Please install the MetaMask browser extension to connect your wallet.',
+            6000
+          );
+          return;
+        }
+
+        if (typeof ethers === 'undefined') {
+          showToast('error', 'Library Error', 'ethers.js failed to load from CDN. Check your internet connection.');
+          return;
+        }
+
+        el.connectWalletBtn.disabled = true;
+        try {
+          const provider = new ethers.BrowserProvider(window.ethereum);
+          const accounts = await provider.send('eth_requestAccounts', []);
+          if (!accounts || accounts.length === 0) {
+            throw new Error('No accounts returned by MetaMask.');
+          }
+          state.manuallyDisconnected = false;
+          attachWalletListeners();
+          await syncProviderState(accounts[0]);
+          showToast('success', 'Wallet Connected', `Connected as ${shortenAddress(state.account, 6, 4)}.`);
+        } catch (err) {
+          showToast('error', 'Connection Failed', parseWeb3Error(err));
+        } finally {
+          el.connectWalletBtn.disabled = false;
+        }
+      }
+
+      function resetConnection(showNotification = true) {
+        state.manuallyDisconnected = showNotification;
+        state.provider = null;
+        state.signer = null;
+        state.account = null;
+        state.chainId = null;
+        state.contract = null;
+        state.contractDeployed = false;
+        state.tokenMeta = {
+          name: 'Campus Loyalty Token',
+          symbol: 'CLT',
+          decimals: 18,
+          totalSupplyRaw: null,
+          userBalanceRaw: null,
+          loaded: false,
+        };
+        el.lookupResultBox.classList.add('hidden');
+        el.allowanceResultBox.classList.add('hidden');
+        updateWalletUI();
+        if (showNotification) {
+          showToast('info', 'Disconnected', 'Wallet session cleared from this page. You can reconnect anytime.');
+        }
+      }
+
+      async function switchToChain(targetChainId) {
+        if (!window.ethereum) {
+          showToast('error', 'MetaMask Not Found', 'Install MetaMask to switch networks.');
+          return;
+        }
+        const cfg = SUPPORTED_CHAINS[targetChainId];
+        if (!cfg) return;
+
+        try {
+          await window.ethereum.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: cfg.hex }],
+          });
+        } catch (err) {
+          // 4902: chain has not been added to MetaMask yet
+          if (err.code === 4902 && cfg.addParams) {
+            try {
+              await window.ethereum.request({
+                method: 'wallet_addEthereumChain',
+                params: [cfg.addParams],
+              });
+            } catch (addErr) {
+              showToast('error', 'Add Network Failed', parseWeb3Error(addErr));
+            }
+          } else {
+            showToast('error', 'Switch Network Failed', parseWeb3Error(err));
+          }
+        }
+      }
+
+      /* ================================================================
+       * 11. CONTRACT READS & TRANSACTION GUARD
+       * ================================================================ */
+      function ensureReadyForRead() {
+        if (!state.account) {
+          throw new Error('Please connect your MetaMask wallet first.');
+        }
+        if (!isSupportedChain(state.chainId)) {
+          throw new Error('Wrong network. Switch to Hardhat (31337) or Sepolia (11155111).');
+        }
+        if (!isContractConfigured()) {
+          throw new Error('CONTRACT_ADDRESS is still set to the placeholder zero address. Update it in index.html.');
+        }
+        if (!state.contract || !state.contractDeployed) {
+          throw new Error('No ERC-20 contract found at CONTRACT_ADDRESS on this network.');
+        }
+      }
+
+      async function refreshContractData({ silent = false } = {}) {
+        if (!state.account || !state.contract || !state.contractDeployed) {
+          if (!silent) {
+            try {
+              ensureReadyForRead();
+            } catch (err) {
+              showToast('error', 'Cannot Refresh', err.message);
+            }
+          }
+          return;
+        }
+
+        try {
+          const [name, symbol, decimals, totalSupply, balance] = await Promise.all([
+            state.contract.name(),
+            state.contract.symbol(),
+            state.contract.decimals(),
+            state.contract.totalSupply(),
+            state.contract.balanceOf(state.account),
+          ]);
+
+          state.tokenMeta = {
+            name: String(name),
+            symbol: String(symbol),
+            decimals: Number(decimals),
+            totalSupplyRaw: totalSupply,
+            userBalanceRaw: balance,
+            loaded: true,
+          };
+
+          updateWalletUI();
+          if (!silent) {
+            showToast('success', 'Data Refreshed', 'On-chain token metadata and balance are up to date.', 2500);
+          }
+        } catch (err) {
+          state.tokenMeta.loaded = false;
+          updateWalletUI();
+          if (!silent) {
+            showToast('error', 'Read Failed', parseWeb3Error(err));
+          }
+        }
+      }
+
+      async function executeContractTx({ action, details, activeBtn, pendingLabel, sendFn, onSuccess }) {
+        if (state.isTxPending) {
+          showToast('info', 'Transaction Pending', 'Please wait for the current transaction to finish.');
+          return;
+        }
+
+        let historyId = null;
+        let txHash = '';
+        const txChainId = state.chainId;
+
+        setTxPendingState(true, activeBtn, pendingLabel);
+
+        try {
+          ensureReadyForRead();
+          setLiveTxBanner('pending', action, 'Waiting for your confirmation in MetaMask...', '', txChainId);
+          historyId = addHistoryEntry({
+            action,
+            details,
+            status: 'Pending',
+            hash: '',
+            chainId: txChainId,
+          });
+
+          const tx = await sendFn();
+          txHash = tx.hash;
+
+          updateHistoryEntry(historyId, { hash: txHash });
+          setLiveTxBanner('pending', action, 'Transaction submitted. Waiting for block confirmation...', txHash, txChainId);
+          const pendingToast = showToast('pending', `${action} Pending`, 'Waiting for network confirmation...', 0);
+
+          const receipt = await tx.wait();
+          pendingToast.dismiss();
+
+          if (receipt && receipt.status === 0) {
+            throw new Error('Transaction reverted on-chain.');
+          }
+
+          updateHistoryEntry(historyId, { status: 'Confirmed', hash: txHash });
+          setLiveTxBanner('confirmed', action, `${details} confirmed on-chain.`, txHash, txChainId);
+          showToast('success', `${action} Confirmed`, details);
+
+          await refreshContractData({ silent: true });
+          if (typeof onSuccess === 'function') onSuccess(receipt);
+        } catch (err) {
+          const msg = parseWeb3Error(err);
+          const isRejected =
+            err?.code === 'ACTION_REJECTED' ||
+            err?.code === 4001 ||
+            msg.toLowerCase().includes('rejected');
+
+          if (historyId) {
+            updateHistoryEntry(historyId, {
+              status: isRejected ? 'Rejected' : 'Error',
+              hash: txHash,
+            });
+          } else {
+            addHistoryEntry({
+              action,
+              details: `${details} — ${msg}`,
+              status: isRejected ? 'Rejected' : 'Error',
+              hash: txHash,
+              chainId: txChainId,
+            });
+          }
+
+          setLiveTxBanner(isRejected ? 'rejected' : 'error', action, msg, txHash, txChainId);
+          showToast('error', isRejected ? 'Transaction Rejected' : `${action} Failed`, msg, 6000);
+        } finally {
+          setTxPendingState(false);
+        }
+      }
+
+      /* ================================================================
+       * 12. EVENT HANDLERS & FORM SUBMISSIONS
+       * ================================================================ */
+      function bindEvents() {
+        // Tab navigation (header + inline links)
+        document.querySelectorAll('[data-tab-target]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            switchTab(btn.dataset.tabTarget);
+          });
+        });
+
+        // Reward card delegation
+        el.rewardsGrid.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-select-offer]');
+          if (!btn) return;
+          selectOffer(btn.dataset.selectOffer);
+        });
+
+        // Transaction history hash copy delegation
+        el.txHistoryBody.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-copy-hash]');
+          if (!btn) return;
+          copyText(btn.dataset.copyHash, 'Transaction hash copied to clipboard.');
+        });
+
+        // Wallet connection buttons
+        el.connectWalletBtn.addEventListener('click', connectWallet);
+        el.disconnectWalletBtn.addEventListener('click', () => resetConnection(true));
+        el.copyAddressBtn.addEventListener('click', () => {
+          if (state.account) copyText(state.account, 'Wallet address copied.');
+        });
+        el.copyContractBtn.addEventListener('click', () => copyText(CONTRACT_ADDRESS, 'Contract address copied.'));
+        el.copyServiceWalletBtn.addEventListener('click', () => copyText(SERVICE_WALLET_ADDRESS, 'Service Test Wallet address copied.'));
+
+        // Network switcher buttons
+        el.switchHardhatBtn.addEventListener('click', () => switchToChain(31337));
+        el.switchSepoliaBtn.addEventListener('click', () => switchToChain(11155111));
+
+        // Refresh buttons
+        el.heroRefreshBtn.addEventListener('click', () => refreshContractData({ silent: false }));
+        el.dashboardRefreshBtn.addEventListener('click', () => refreshContractData({ silent: false }));
+
+        // Live transaction banner buttons
+        el.dismissTxBannerBtn.addEventListener('click', () => el.liveTxBanner.classList.add('hidden'));
+        el.liveTxCopyBtn.addEventListener('click', () => {
+          if (state.lastLiveTxHash) copyText(state.lastLiveTxHash, 'Transaction hash copied.');
+        });
+
+        // Clear history (styled modal, never confirm())
+        el.clearHistoryBtn.addEventListener('click', async () => {
+          const ok = await showConfirmModal(
+            'Clear Session History',
+            'This clears the local UI table of transactions for this browser session. It does not affect any on-chain data.',
+            'Clear History'
+          );
+          if (ok) {
+            state.txHistory = [];
+            renderTxHistory();
+            showToast('info', 'History Cleared', 'Session transaction list has been reset.');
+          }
+        });
+
+        // Quick-fill helper buttons
+        el.fillLookupMyAddr.addEventListener('click', () => {
+          if (state.account) el.lookupAddressInput.value = state.account;
+          else showToast('info', 'Connect Wallet', 'Connect MetaMask first to fill your address.');
+        });
+        el.fillLookupServiceAddr.addEventListener('click', () => {
+          el.lookupAddressInput.value = SERVICE_WALLET_ADDRESS;
+        });
+        el.fillTransferServiceAddr.addEventListener('click', () => {
+          el.transferToInput.value = SERVICE_WALLET_ADDRESS;
+        });
+        el.fillTransferMaxBtn.addEventListener('click', () => {
+          if (state.tokenMeta.userBalanceRaw !== null) {
+            el.transferAmountInput.value = ethers.formatUnits(
+              state.tokenMeta.userBalanceRaw,
+              state.tokenMeta.decimals
+            );
+          } else {
+            showToast('info', 'Balance Unavailable', 'Connect MetaMask on a configured network first.');
+          }
+        });
+        el.fillApproveServiceAddr.addEventListener('click', () => {
+          el.approveSpenderInput.value = SERVICE_WALLET_ADDRESS;
+        });
+        el.fillAllowanceOwnerMy.addEventListener('click', () => {
+          if (state.account) el.allowanceOwnerInput.value = state.account;
+          else showToast('info', 'Connect Wallet', 'Connect MetaMask first to fill your address.');
+        });
+        el.fillAllowanceSpenderService.addEventListener('click', () => {
+          el.allowanceSpenderInput.value = SERVICE_WALLET_ADDRESS;
+        });
+        el.quickRevokeFromLookupBtn.addEventListener('click', () => {
+          const spender = el.allowanceSpenderInput.value.trim();
+          if (spender) {
+            el.revokeSpenderInput.value = spender;
+            el.revokeSpenderInput.focus();
+            showToast('info', 'Address Copied', 'Spender address placed in Revoke Allowance form.', 2200);
+          }
+        });
+        el.fillTfToMy.addEventListener('click', () => {
+          if (state.account) el.tfToInput.value = state.account;
+          else showToast('info', 'Connect Wallet', 'Connect MetaMask first to fill your address.');
+        });
+        el.fillRevokeServiceAddr.addEventListener('click', () => {
+          el.revokeSpenderInput.value = SERVICE_WALLET_ADDRESS;
+        });
+
+        /* ---- Balance Lookup ---- */
+        el.balanceLookupForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const addr = el.lookupAddressInput.value.trim();
+
+          try {
+            ensureReadyForRead();
+            if (!ethers.isAddress(addr)) {
+              throw new Error('Please enter a valid Ethereum wallet address.');
+            }
+            const checksum = ethers.getAddress(addr);
+            el.lookupBalanceBtn.disabled = true;
+            el.lookupBalanceBtn.innerHTML = '<span class="spinner"></span><span>Checking...</span>';
+
+            const bal = await state.contract.balanceOf(checksum);
+            const sym = state.tokenMeta.symbol || 'CLT';
+            el.lookupResultValue.textContent = `${formatTokenAmount(bal, state.tokenMeta.decimals, 4)} ${sym}`;
+            el.lookupResultAddress.textContent = checksum;
+            el.lookupResultBox.classList.remove('hidden');
+          } catch (err) {
+            showToast('error', 'Balance Lookup Failed', parseWeb3Error(err));
+          } finally {
+            el.lookupBalanceBtn.disabled = false;
+            el.lookupBalanceBtn.textContent = 'Check Balance';
+          }
+        });
+
+        /* ---- Normal Transfer ---- */
+        el.transferForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const to = el.transferToInput.value.trim();
+          const amountStr = el.transferAmountInput.value.trim();
+
+          try {
+            ensureReadyForRead();
+            if (!ethers.isAddress(to)) {
+              throw new Error('Invalid recipient wallet address.');
+            }
+            const checksumTo = ethers.getAddress(to);
+            const amountRaw = parseTokenInput(amountStr, { allowZero: false });
+            const sym = state.tokenMeta.symbol || 'CLT';
+
+            if (state.tokenMeta.userBalanceRaw !== null && amountRaw > state.tokenMeta.userBalanceRaw) {
+              throw new Error(`Insufficient balance. Available: ${formatTokenAmount(state.tokenMeta.userBalanceRaw)} ${sym}.`);
+            }
+
+            await executeContractTx({
+              action: 'Transfer',
+              details: `Sent ${amountStr} ${sym} to ${shortenAddress(checksumTo, 6, 4)}`,
+              activeBtn: el.transferSubmitBtn,
+              pendingLabel: 'Sending...',
+              sendFn: () => state.contract.transfer(checksumTo, amountRaw),
+              onSuccess: () => {
+                el.transferAmountInput.value = '';
+              },
+            });
+          } catch (err) {
+            showToast('error', 'Validation Error', parseWeb3Error(err));
+          }
+        });
+
+        /* ---- Reward Redemption ---- */
+        el.cancelRedemptionBtn.addEventListener('click', () => {
+          clearSelectedOffer();
+          showToast('info', 'Preview Cancelled', 'Redemption preview cleared. No transaction was sent.', 2800);
+        });
+
+        el.confirmRedemptionBtn.addEventListener('click', async () => {
+          if (!state.selectedOffer) {
+            showToast('info', 'No Offer Selected', 'Pick a reward from the catalog first.');
+            return;
+          }
+
+          try {
+            ensureReadyForRead();
+            if (!ethers.isAddress(SERVICE_WALLET_ADDRESS) || isZeroAddress(SERVICE_WALLET_ADDRESS)) {
+              throw new Error('SERVICE_WALLET_ADDRESS is not configured to a valid wallet address.');
+            }
+
+            const offer = state.selectedOffer;
+            const sym = state.tokenMeta.symbol || 'CLT';
+            const costRaw = ethers.parseUnits(offer.cost, state.tokenMeta.decimals);
+            const serviceAddr = ethers.getAddress(SERVICE_WALLET_ADDRESS);
+
+            if (state.tokenMeta.userBalanceRaw !== null && costRaw > state.tokenMeta.userBalanceRaw) {
+              throw new Error(
+                `Insufficient balance to redeem ${offer.title}. Needed: ${offer.cost} ${sym}, available: ${formatTokenAmount(state.tokenMeta.userBalanceRaw)} ${sym}.`
+              );
+            }
+
+            await executeContractTx({
+              action: 'Redemption',
+              details: `Redeemed "${offer.title}" (${offer.cost} ${sym}) → ${shortenAddress(serviceAddr, 6, 4)}`,
+              activeBtn: el.confirmRedemptionBtn,
+              pendingLabel: 'Redeeming...',
+              sendFn: () => state.contract.transfer(serviceAddr, costRaw),
+              onSuccess: () => {
+                renderRedemptionPreview();
+              },
+            });
+          } catch (err) {
+            showToast('error', 'Cannot Redeem', parseWeb3Error(err));
+          }
+        });
+
+        /* ---- Approve Spender ---- */
+        el.approveForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const spender = el.approveSpenderInput.value.trim();
+          const amountStr = el.approveAmountInput.value.trim();
+
+          try {
+            ensureReadyForRead();
+            if (!ethers.isAddress(spender)) {
+              throw new Error('Invalid spender wallet address.');
+            }
+            const checksumSpender = ethers.getAddress(spender);
+            const amountRaw = parseTokenInput(amountStr, { allowZero: true });
+            const sym = state.tokenMeta.symbol || 'CLT';
+
+            await executeContractTx({
+              action: 'Approve',
+              details: `Approved ${shortenAddress(checksumSpender, 6, 4)} for ${amountStr} ${sym}`,
+              activeBtn: el.approveSubmitBtn,
+              pendingLabel: 'Approving...',
+              sendFn: () => state.contract.approve(checksumSpender, amountRaw),
+              onSuccess: () => {
+                // Conveniently populate lookup fields so user can verify immediately
+                el.allowanceOwnerInput.value = state.account || '';
+                el.allowanceSpenderInput.value = checksumSpender;
+              },
+            });
+          } catch (err) {
+            showToast('error', 'Validation Error', parseWeb3Error(err));
+          }
+        });
+
+        /* ---- Allowance Lookup ---- */
+        el.allowanceLookupForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const owner = el.allowanceOwnerInput.value.trim();
+          const spender = el.allowanceSpenderInput.value.trim();
+
+          try {
+            ensureReadyForRead();
+            if (!ethers.isAddress(owner)) {
+              throw new Error('Invalid owner wallet address.');
+            }
+            if (!ethers.isAddress(spender)) {
+              throw new Error('Invalid spender wallet address.');
+            }
+            const checksumOwner = ethers.getAddress(owner);
+            const checksumSpender = ethers.getAddress(spender);
+
+            el.checkAllowanceBtn.disabled = true;
+            el.checkAllowanceBtn.innerHTML = '<span class="spinner"></span><span>Checking...</span>';
+
+            const remaining = await state.contract.allowance(checksumOwner, checksumSpender);
+            const sym = state.tokenMeta.symbol || 'CLT';
+
+            el.allowanceResultValue.textContent = `${formatTokenAmount(remaining, state.tokenMeta.decimals, 4)} ${sym}`;
+            el.allowanceResultMeta.textContent = `Owner: ${shortenAddress(checksumOwner, 6, 4)}  →  Spender: ${shortenAddress(checksumSpender, 6, 4)}`;
+            el.allowanceResultBox.classList.remove('hidden');
+          } catch (err) {
+            showToast('error', 'Allowance Lookup Failed', parseWeb3Error(err));
+          } finally {
+            el.checkAllowanceBtn.disabled = false;
+            el.checkAllowanceBtn.textContent = 'Check Allowance';
+          }
+        });
+
+        /* ---- Delegated Transfer (transferFrom) ---- */
+        el.transferFromForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const from = el.tfFromInput.value.trim();
+          const to = el.tfToInput.value.trim();
+          const amountStr = el.tfAmountInput.value.trim();
+
+          try {
+            ensureReadyForRead();
+            if (!ethers.isAddress(from)) {
+              throw new Error('Invalid owner (From) wallet address.');
+            }
+            if (!ethers.isAddress(to)) {
+              throw new Error('Invalid recipient (To) wallet address.');
+            }
+            const checksumFrom = ethers.getAddress(from);
+            const checksumTo = ethers.getAddress(to);
+            const amountRaw = parseTokenInput(amountStr, { allowZero: false });
+            const sym = state.tokenMeta.symbol || 'CLT';
+
+            if (state.isTxPending) return;
+            el.transferFromSubmitBtn.disabled = true;
+
+            // Pre-flight check on current allowance & owner balance for friendly UX
+            let currentAllowance;
+            let ownerBalance;
+            try {
+              [currentAllowance, ownerBalance] = await Promise.all([
+                state.contract.allowance(checksumFrom, state.account),
+                state.contract.balanceOf(checksumFrom),
+              ]);
+            } finally {
+              if (!state.isTxPending) el.transferFromSubmitBtn.disabled = false;
+            }
+
+            if (amountRaw > currentAllowance) {
+              throw new Error(
+                `Insufficient allowance. Remaining allowance for your wallet is ${formatTokenAmount(currentAllowance)} ${sym}.`
+              );
+            }
+            if (amountRaw > ownerBalance) {
+              throw new Error(
+                `Owner has insufficient balance (${formatTokenAmount(ownerBalance)} ${sym}).`
+              );
+            }
+
+            await executeContractTx({
+              action: 'Delegated Transfer',
+              details: `Transferred ${amountStr} ${sym} from ${shortenAddress(checksumFrom, 6, 4)} to ${shortenAddress(checksumTo, 6, 4)}`,
+              activeBtn: el.transferFromSubmitBtn,
+              pendingLabel: 'Transferring...',
+              sendFn: () => state.contract.transferFrom(checksumFrom, checksumTo, amountRaw),
+              onSuccess: () => {
+                el.tfAmountInput.value = '';
+              },
+            });
+          } catch (err) {
+            showToast('error', 'Delegated Transfer Error', parseWeb3Error(err));
+          }
+        });
+
+        /* ---- Revoke Allowance ---- */
+        el.revokeForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const spender = el.revokeSpenderInput.value.trim();
+
+          try {
+            ensureReadyForRead();
+            if (!ethers.isAddress(spender)) {
+              throw new Error('Invalid spender wallet address to revoke.');
+            }
+            const checksumSpender = ethers.getAddress(spender);
+
+            await executeContractTx({
+              action: 'Revoke',
+              details: `Revoked allowance (set to 0 CLT) for ${shortenAddress(checksumSpender, 6, 4)}`,
+              activeBtn: el.revokeSubmitBtn,
+              pendingLabel: 'Revoking...',
+              sendFn: () => state.contract.approve(checksumSpender, 0n),
+              onSuccess: () => {
+                el.revokeSpenderInput.value = '';
+              },
+            });
+          } catch (err) {
+            showToast('error', 'Validation Error', parseWeb3Error(err));
+          }
+        });
+      }
+
+      /* ================================================================
+       * 13. INITIALIZATION
+       * ================================================================ */
+      async function init() {
+        renderRewardsCatalog();
+        renderTxHistory();
+        switchTab('catalog');
+        updateWalletUI();
+        bindEvents();
+
+        // Gently restore session if already authorized in MetaMask (no popup)
+        if (window.ethereum) {
+          attachWalletListeners();
+          try {
+            const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+            if (accounts && accounts.length > 0) {
+              await syncProviderState(accounts[0]);
+            }
+          } catch {
+            // Silently ignore auto-restore issues until user explicitly connects
+          }
+        }
+      }
+
+      document.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
